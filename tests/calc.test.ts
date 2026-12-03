@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict'
+import { calorias, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
+
+const P: Perfil = { peso: 80, idade: 30, sexo: 'M', descanso: 90 }
+const t0 = Date.UTC(2026, 11, 1, 18)
+
+// 1RM
+assert.equal(rm1(100, 1), 100)
+assert.equal(Math.round(rm1(100, 10)), 133)
+assert.equal(rm1(100, 20), 0)
+
+// dupla progressão
+const bateu = [{ kg: 40, reps: 12, feita: 1 }, { kg: 40, reps: 12, feita: 2 }, { kg: 40, reps: 12, feita: 3 }]
+let r = sugerir(bateu, 3, 8, 12, 2.5)
+assert.ok(r.subiu)
+assert.deepEqual(r.series.map((s) => [s.kg, s.reps]), [[42.5, 8], [42.5, 8], [42.5, 8]])
+r = sugerir([{ kg: 40, reps: 12 }, { kg: 40, reps: 10 }, { kg: 40, reps: 9 }], 3, 8, 12, 2.5)
+assert.ok(!r.subiu)
+assert.deepEqual(r.series.map((s) => [s.kg, s.reps]), [[40, 12], [40, 10], [40, 9]])
+r = sugerir([{ kg: 40, reps: 12 }, { kg: 40, reps: 12 }], 3, 8, 12, 2.5) // fez menos séries que o plano: não sobe
+assert.ok(!r.subiu)
+assert.deepEqual(sugerir(null, 2, 8, 12, 2.5).series, [{ kg: 0, reps: 8 }, { kg: 0, reps: 8 }])
+
+// última vez ignora aquecimento e séries não feitas
+const s1: Sessao = { id: '1', nome: 'A', inicio: t0, fim: t0 + 3600e3, fc: null, itens: [{ ex: 'supino-reto', repMin: 8, repMax: 12, descanso: 90, series: [{ kg: 20, reps: 10, feita: t0 + 1, aquec: true }, { kg: 60, reps: 8, feita: t0 + 2 }, { kg: 60, reps: 8 }] }] }
+assert.deepEqual(ultimaVez([s1], 'supino-reto')!.map((s) => s.kg), [60])
+assert.equal(ultimaVez([s1], 'agachamento'), null)
+
+// início estimado não passa da série anterior
+const s2: Sessao = { id: '2', nome: 'B', inicio: t0, fc: null, itens: [{ ex: 'x', repMin: 8, repMax: 12, descanso: 90, series: [{ kg: 50, reps: 10, feita: t0 + 60e3 }, { kg: 50, reps: 10, feita: t0 + 70e3 }] }] }
+const ini = iniciosDasSeries(s2)
+assert.equal(ini.get(s2.itens[0].series[0]), t0 + 60e3 - 35e3)
+assert.equal(ini.get(s2.itens[0].series[1]), t0 + 60e3)
+
+// calorias: com FC usa Keytel; sem FC usa MET 5 (80 kg, 1 h → 400 kcal)
+assert.equal(calorias({ ...s2, fim: t0 + 3600e3 }, P), 400)
+const comFC: Sessao = { ...s2, fim: t0 + 3600e3, fc: { t0, bpm: Array(720).fill(120) } }
+const kc = calorias(comFC, P)
+assert.ok(kc > 500 && kc < 700, `kcal ${kc}`)
+
+// fechar: FC por série e remove séries não feitas
+const f = fechar({ ...comFC, fim: undefined, itens: [...comFC.itens, { ex: 'y', repMin: 8, repMax: 12, descanso: 90, series: [{ kg: 10, reps: 10 }] }] }, P, t0 + 3600e3)
+assert.equal(f.itens.length, 1)
+assert.equal(f.itens[0].series[0].fcMed, 120)
+assert.equal(f.fcMax, 120)
+
+// recordes
+const depois: Sessao = { ...s1, id: '3', itens: [{ ex: 'supino-reto', repMin: 8, repMax: 12, descanso: 90, series: [{ kg: 62.5, reps: 8, feita: 5 }] }] }
+const rec = recordes([s1], depois)
+assert.deepEqual(rec.map((x) => x.tipo), ['1RM', 'Volume'])
+assert.deepEqual(recordes([], depois), []) // primeira vez não conta
+
+console.log('calc ok')

@@ -1,0 +1,57 @@
+// Frequência cardíaca ao vivo do Garmin (ou qualquer cinta/relógio) pelo Bluetooth padrão
+// "Heart Rate" (0x180D). No Forerunner 165: ligue "Transmitir frequência cardíaca".
+// Funciona no Chrome do Android; no iPhone o navegador não tem Web Bluetooth.
+import { useSyncExternalStore } from 'react'
+
+type Estado = { status: 'desligado' | 'conectando' | 'ligado' | 'caiu'; bpm: number | null; nome: string }
+let st: Estado = { status: 'desligado', bpm: null, nome: '' }
+let ultimaLeitura = 0
+let aparelho: any = null
+const ouvintes = new Set<() => void>()
+const set = (p: Partial<Estado>) => { st = { ...st, ...p }; ouvintes.forEach((o) => o()) }
+
+export const temBluetooth = () => typeof navigator !== 'undefined' && 'bluetooth' in navigator
+export const useFC = () => useSyncExternalStore((o) => (ouvintes.add(o), () => ouvintes.delete(o)), () => st)
+/** BPM atual, ou null se faz mais de 5 s sem leitura. */
+export const bpmAgora = () => (st.bpm && Date.now() - ultimaLeitura < 5000 ? st.bpm : null)
+
+/** Lê o pacote padrão Heart Rate Measurement. */
+export function lerPacote(v: DataView) {
+  return v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1)
+}
+
+export async function conectar() {
+  const nav = navigator as any
+  aparelho = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
+  aparelho.addEventListener('gattserverdisconnected', religar)
+  set({ nome: aparelho.name ?? 'Relógio' })
+  await ligar()
+}
+
+async function ligar() {
+  set({ status: 'conectando' })
+  const gatt = await aparelho.gatt.connect()
+  const ch = await (await gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement')
+  ch.addEventListener('characteristicvaluechanged', (e: any) => {
+    const bpm = lerPacote(e.target.value)
+    if (bpm > 0) { ultimaLeitura = Date.now(); set({ bpm, status: 'ligado' }) }
+  })
+  await ch.startNotifications()
+  set({ status: 'ligado' })
+}
+
+async function religar() {
+  if (!aparelho) return
+  set({ status: 'caiu', bpm: null })
+  for (let t = 1; aparelho && t <= 20; t++) {
+    await new Promise((r) => setTimeout(r, Math.min(15000, t * 2000)))
+    try { if (aparelho) { await ligar(); return } } catch { /* tenta de novo */ }
+  }
+}
+
+export function desconectar() {
+  const a = aparelho
+  aparelho = null
+  a?.gatt?.disconnect()
+  set({ status: 'desligado', bpm: null })
+}

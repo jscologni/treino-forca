@@ -1,0 +1,103 @@
+import { useState } from 'react'
+import { ArrowDown, ArrowUp, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { duracao, kg, volume } from '../lib/calc.ts'
+import { liberarSom } from '../lib/descanso.ts'
+import { acoes, exercicio, mudar, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
+import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
+
+export function Inicio() {
+  const e = useEstado()
+  const [editar, setEditar] = useState<Rotina | null>(null)
+  const semana = Date.now() - 7 * 864e5
+  const daSemana = e.sessoes.filter((s) => s.inicio >= semana)
+  const comecar = (r: Rotina | null) => {
+    liberarSom()
+    if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
+    acoes.comecar(r)
+  }
+  const ultimaDe = (r: Rotina) => e.sessoes.findLast((s) => s.nome === r.nome)
+
+  return (
+    <main className="inicio">
+      <h1 className="titulo">Treinar</h1>
+      <div className="resumo-semana">
+        <div><b>{daSemana.length}</b><span>treinos em 7 dias</span></div>
+        <div><b>{kg(Math.round(daSemana.reduce((t, s) => t + s.itens.reduce((a, it) => a + volume(it), 0), 0)))}</b><span>kg levantados</span></div>
+        <div><b>{daSemana.reduce((t, s) => t + (s.kcal ?? 0), 0)}</b><span>kcal</span></div>
+      </div>
+
+      <h2 className="secao">Rotinas</h2>
+      {e.rotinas.map((r) => {
+        const u = ultimaDe(r)
+        return (
+          <article key={r.id} className="rotina">
+            <button className="rotina-play" onClick={() => comecar(r)} aria-label={`Começar ${r.nome}`}>
+              <b>{r.nome}</b>
+              <small>{r.itens.map((x) => exercicio(e, x.ex).nome).join(' · ')}</small>
+              <small className="quando">{u ? `Última: ${new Date(u.inicio).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} · ${duracao(u.fim! - u.inicio)}` : 'Ainda não feita'}</small>
+            </button>
+            <div className="rotina-acoes">
+              <button className="icone" aria-label={`Editar ${r.nome}`} onClick={() => setEditar(r)}><Pencil size={20} /></button>
+              <button className="icone play" aria-label={`Começar ${r.nome}`} onClick={() => comecar(r)}><Play size={22} fill="currentColor" /></button>
+            </div>
+          </article>
+        )
+      })}
+      <div className="dupla">
+        <button className="btn fantasma" onClick={() => setEditar({ id: Date.now().toString(36), nome: '', itens: [] })}><Plus size={18} /> Nova rotina</button>
+        <button className="btn fantasma" onClick={() => comecar(null)}><Play size={18} /> Treino livre</button>
+      </div>
+
+      <Sheet aberto={!!editar} fechar={() => setEditar(null)} titulo={editar?.nome ? 'Editar rotina' : 'Nova rotina'}>
+        {editar && <EditarRotina inicial={editar} fechar={() => setEditar(null)} />}
+      </Sheet>
+    </main>
+  )
+}
+
+function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void }) {
+  const e = useEstado()
+  const [r, setR] = useState(inicial)
+  const [escolher, setEscolher] = useState(false)
+  const item = (i: number, p: Partial<ItemRotina>) => setR({ ...r, itens: r.itens.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+  const mover = (i: number, d: number) => {
+    const itens = [...r.itens], j = i + d
+    if (j < 0 || j >= itens.length) return
+    ;[itens[i], itens[j]] = [itens[j], itens[i]]
+    setR({ ...r, itens })
+  }
+  const existe = e.rotinas.some((x) => x.id === r.id)
+  const salvar = () => {
+    mudar((s) => ({ ...s, rotinas: existe ? s.rotinas.map((x) => (x.id === r.id ? r : x)) : [...s.rotinas, r] }))
+    fechar()
+  }
+
+  if (escolher) return <EscolherExercicio escolher={(ex) => { setR({ ...r, itens: [...r.itens, { ex, series: 3, repMin: 8, repMax: 12, descanso: e.perfil.descanso }] }); setEscolher(false) }} />
+
+  return (
+    <div className="pilha">
+      <label className="campo"><span>Nome</span><input value={r.nome} placeholder="Ex.: A · Peito e tríceps" onChange={(x) => setR({ ...r, nome: x.target.value })} /></label>
+      {r.itens.map((x, i) => (
+        <div key={i + x.ex} className="item-rotina">
+          <header>
+            <b>{exercicio(e, x.ex).nome}</b>
+            <span>
+              <button className="icone" aria-label="Subir" onClick={() => mover(i, -1)}><ArrowUp size={18} /></button>
+              <button className="icone" aria-label="Descer" onClick={() => mover(i, 1)}><ArrowDown size={18} /></button>
+              <button className="icone" aria-label="Tirar" onClick={() => setR({ ...r, itens: r.itens.filter((_, j) => j !== i) })}><Trash2 size={18} /></button>
+            </span>
+          </header>
+          <div className="grade-num">
+            <label>Séries<Num rotulo="séries" valor={x.series} passo={1} min={1} mudar={(n) => item(i, { series: n })} /></label>
+            <label>Descanso (s)<Num rotulo="descanso" valor={x.descanso} passo={15} mudar={(n) => item(i, { descanso: n })} /></label>
+            <label>Reps mín.<Num rotulo="reps mínimas" valor={x.repMin} passo={1} min={1} mudar={(n) => item(i, { repMin: n })} /></label>
+            <label>Reps máx.<Num rotulo="reps máximas" valor={x.repMax} passo={1} min={1} mudar={(n) => item(i, { repMax: n })} /></label>
+          </div>
+        </div>
+      ))}
+      <button className="btn fantasma" onClick={() => setEscolher(true)}><Plus size={18} /> Exercício</button>
+      <button className="btn" disabled={!r.nome.trim() || !r.itens.length} onClick={salvar}>Salvar rotina</button>
+      {existe && <button className="btn perigo" onClick={() => { if (confirm(`Apagar a rotina “${r.nome}”? O histórico continua.`)) { mudar((s) => ({ ...s, rotinas: s.rotinas.filter((x) => x.id !== r.id) })); fechar() } }}><Trash2 size={18} /> Apagar rotina</button>}
+    </div>
+  )
+}

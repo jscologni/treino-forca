@@ -1,0 +1,150 @@
+import { useMemo, useState } from 'react'
+import { Download, Flame, Heart, Timer, Trash2, Trophy } from 'lucide-react'
+import { duracao, kg, recordes, rm1, validas, volume, type Sessao } from '../lib/calc.ts'
+import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
+import { Sheet } from '../ui.tsx'
+
+const data = (t: number) => new Date(t).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' })
+
+export async function baixarFIT(s: Sessao) {
+  const { gerarFIT } = await import('../lib/fit.ts') // SDK da Garmin só carrega quando precisa
+  const bytes = gerarFIT(s, (id) => exercicio(ler(), id))
+  const d = new Date(s.inicio)
+  baixar(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `musculacao-${d.toLocaleDateString("sv")}-${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}.fit`)
+}
+
+/** Detalhe de um treino: números, recordes, séries com FC e o botão do .FIT. */
+export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void }) {
+  const e = useEstado()
+  const antes = e.sessoes.filter((x) => x.inicio < s.inicio)
+  const rec = recordes(antes, s)
+  return (
+    <div className="pilha">
+      <div className="resumo-semana">
+        <div><b>{duracao((s.fim ?? s.inicio) - s.inicio)}</b><span><Timer size={12} /> duração</span></div>
+        <div><b>{kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))}</b><span>kg volume</span></div>
+        <div><b>{s.kcal ?? '–'}</b><span><Flame size={12} /> kcal</span></div>
+        <div><b>{s.fcMed ?? '–'}<small>/{s.fcMax ?? '–'}</small></b><span><Heart size={12} /> FC méd/máx</span></div>
+      </div>
+      {rec.length > 0 && (
+        <div className="recordes">
+          {rec.map((r, i) => <p key={i}><Trophy size={16} /> <b>{exercicio(e, r.ex).nome}</b>: {r.tipo === 'Volume' ? 'volume' : r.tipo === '1RM' ? '1RM estimado' : 'carga'} {kg(Math.round(r.valor * 10) / 10)} kg <small>(antes {kg(Math.round(r.antes * 10) / 10)})</small></p>)}
+        </div>
+      )}
+      {s.itens.map((it, i) => (
+        <section key={i} className="det-ex">
+          <h3>{exercicio(e, it.ex).nome}</h3>
+          <table>
+            <thead><tr><th>#</th><th>kg</th><th>reps</th><th>1RM est.</th><th>FC méd/máx</th></tr></thead>
+            <tbody>
+              {it.series.map((x, j) => (
+                <tr key={j} className={x.aquec ? 'aquec' : ''}>
+                  <td>{x.aquec ? 'A' : j + 1 - it.series.slice(0, j).filter((y) => y.aquec).length}</td><td>{kg(x.kg)}</td><td>{x.reps}</td>
+                  <td>{x.aquec ? '' : kg(Math.round(rm1(x.kg, x.reps)))}</td><td>{x.fcMed ? `${x.fcMed}/${x.fcMax}` : '–'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ))}
+      <button className="btn" onClick={() => baixarFIT(s)}><Download size={18} /> Baixar .FIT para o Garmin Connect</button>
+      {apagar && <button className="btn perigo" onClick={() => confirm('Apagar este treino do histórico?') && apagar()}><Trash2 size={18} /> Apagar treino</button>}
+    </div>
+  )
+}
+
+export function Historico() {
+  const e = useEstado()
+  const [aberta, setAberta] = useState<Sessao | null>(null)
+  const lista = [...e.sessoes].reverse()
+  return (
+    <main className="historico">
+      <h1 className="titulo">Histórico</h1>
+      {!lista.length && <p className="nota">Nenhum treino salvo ainda.</p>}
+      <ul className="lista-sessoes">
+        {lista.map((s) => (
+          <li key={s.id}>
+            <button onClick={() => setAberta(s)}>
+              <b>{s.nome}</b>
+              <small>{data(s.inicio)} · {duracao(s.fim! - s.inicio)} · {s.itens.reduce((t, it) => t + validas(it).length, 0)} séries · {kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))} kg{s.kcal ? ` · ${s.kcal} kcal` : ''}</small>
+            </button>
+          </li>
+        ))}
+      </ul>
+      <Sheet aberto={!!aberta} fechar={() => setAberta(null)} titulo={aberta ? `${aberta.nome} · ${data(aberta.inicio)}` : ''}>
+        {aberta && <DetalheSessao s={aberta} apagar={() => { acoes.apagarSessao(aberta.id); setAberta(null) }} />}
+      </Sheet>
+    </main>
+  )
+}
+
+type Ponto = { t: number; rm: number; kg: number; reps: number; vol: number }
+
+export function Progresso() {
+  const e = useEstado()
+  const feitos = useMemo(() => {
+    const m = new Map<string, number>()
+    e.sessoes.forEach((s) => s.itens.forEach((it) => validas(it).length && m.set(it.ex, (m.get(it.ex) ?? 0) + 1)))
+    return [...m].sort((a, b) => b[1] - a[1]).map(([id]) => id)
+  }, [e.sessoes])
+  const [ex, setEx] = useState<string | null>(null)
+  const atual = ex ?? feitos[0]
+  const pontos: Ponto[] = e.sessoes.flatMap((s) => s.itens.filter((it) => it.ex === atual && validas(it).length).map((it) => {
+    const v = validas(it), melhor = v.reduce((a, b) => (rm1(b.kg, b.reps) > rm1(a.kg, a.reps) ? b : a))
+    return { t: s.inicio, rm: rm1(melhor.kg, melhor.reps), kg: melhor.kg, reps: melhor.reps, vol: volume(it) }
+  }))
+
+  return (
+    <main className="progresso">
+      <h1 className="titulo">Progresso</h1>
+      {!feitos.length ? <p className="nota">Faça alguns treinos para ver a evolução de cada exercício.</p> : (
+        <>
+          <select className="campo-select" value={atual} onChange={(x) => setEx(x.target.value)} aria-label="Exercício">
+            {feitos.map((id) => <option key={id} value={id}>{exercicio(e, id).nome}</option>)}
+          </select>
+          <div className="resumo-semana">
+            <div><b>{kg(Math.round(Math.max(...pontos.map((p) => p.rm))))}</b><span>melhor 1RM est.</span></div>
+            <div><b>{kg(Math.max(...pontos.map((p) => p.kg)))}</b><span>maior carga</span></div>
+            <div><b>{pontos.length}</b><span>treinos</span></div>
+          </div>
+          <Grafico pontos={pontos} />
+          <table className="tabela-prog">
+            <thead><tr><th>Data</th><th>Melhor série</th><th>1RM est.</th><th>Volume</th></tr></thead>
+            <tbody>{[...pontos].reverse().map((p) => <tr key={p.t}><td>{new Date(p.t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</td><td>{kg(p.kg)} × {p.reps}</td><td>{kg(Math.round(p.rm))}</td><td>{kg(Math.round(p.vol))}</td></tr>)}</tbody>
+          </table>
+        </>
+      )}
+    </main>
+  )
+}
+
+/** 1RM estimado ao longo do tempo. Toque num ponto para ver o valor. */
+function Grafico({ pontos }: { pontos: Ponto[] }) {
+  const [sel, setSel] = useState<number | null>(null)
+  if (pontos.length < 2) return <p className="nota">O gráfico aparece a partir do segundo treino com este exercício.</p>
+  const W = 340, H = 180, L = 36, R = 12, T = 16, B = 24
+  const ys = pontos.map((p) => p.rm), lo = Math.floor(Math.min(...ys) * 0.95), hi = Math.ceil(Math.max(...ys) * 1.02)
+  const t0 = pontos[0].t, t1 = pontos.at(-1)!.t
+  const x = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R)
+  const y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B)
+  const p = sel !== null ? pontos[sel] : null
+  const dm = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  return (
+    <figure className="grafico">
+      <figcaption>1RM estimado (kg)</figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Evolução do 1RM estimado">
+        {[lo, (lo + hi) / 2, hi].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grade" /><text x={L - 6} y={y(v) + 4} textAnchor="end">{Math.round(v)}</text></g>)}
+        <text x={L} y={H - 6}>{dm(t0)}</text><text x={W - R} y={H - 6} textAnchor="end">{dm(t1)}</text>
+        <polyline points={pontos.map((q) => `${x(q.t)},${y(q.rm)}`).join(' ')} className="linha" />
+        {p && <line x1={x(p.t)} x2={x(p.t)} y1={T} y2={H - B} className="mira" />}
+        {pontos.map((q, i) => (
+          <g key={i} onClick={() => setSel(i)} onPointerEnter={() => setSel(i)}>
+            <circle cx={x(q.t)} cy={y(q.rm)} r={14} fill="transparent" />
+            <circle cx={x(q.t)} cy={y(q.rm)} r={sel === i ? 5.5 : 4} className="ponto" />
+          </g>
+        ))}
+      </svg>
+      {p && <p className="dica-grafico">{dm(p.t)}: <b>{kg(Math.round(p.rm))} kg</b> (melhor série {kg(p.kg)} × {p.reps})</p>}
+    </figure>
+  )
+}
