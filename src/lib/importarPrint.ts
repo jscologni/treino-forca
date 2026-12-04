@@ -192,47 +192,68 @@ export function mensagemErro(status: number, corpo: string): string {
   return `O Gemini não aceitou o pedido (erro ${status}). Tente de novo.`
 }
 
+/** Quanto esperar o Gemini antes de desistir e avisar. */
+export const TEMPO_LIMITE = 90_000
+
+/** "Pensar" não ajuda a ler uma ficha e só demora: pede o mínimo. Cada geração usa um campo diferente. */
+export const pensarPouco = (modelo: string) => (/^gemini-2\./.test(modelo) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' })
+
+type RespostaApi = { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: { blockReason?: string } }
+type OpcoesChamada = { cancelar?: AbortSignal; limite?: number; esperar?: (ms: number) => Promise<void> }
+
 /** Manda os prints e devolve o texto (JSON) da resposta. `buscar` = fetch (troca nos testes). */
-export async function chamarGemini(imagens: Imagem[], chave: string, prompt: string, buscar: typeof fetch = fetch): Promise<string> {
+export async function chamarGemini(imagens: Imagem[], chave: string, prompt: string, buscar: typeof fetch = fetch, o: OpcoesChamada = {}): Promise<string> {
   if (!chave.trim()) throw new ErroImportacao('Falta a chave da API do Gemini. Cole ela em Ajustes › Importar ficha por print.')
-  const corpo = {
-    contents: [{ role: 'user', parts: [{ text: prompt }, ...imagens.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dados } }))] }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseSchema: ESQUEMA,
-      // sem temperature/thinkingConfig: cada geração de modelo aceita valores diferentes, e o padrão lê bem
-    },
-  }
+  const prazo = AbortSignal.timeout(o.limite ?? TEMPO_LIMITE)
+  const sinal = o.cancelar ? AbortSignal.any([prazo, o.cancelar]) : prazo
+  const esperar = o.esperar ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
   const cabecalho = { 'Content-Type': 'application/json', 'x-goog-api-key': chave.trim() }
-  const tentar = (modelo: string) => buscar(`${BASE_API}models/${modelo}:generateContent`, { method: 'POST', headers: cabecalho, body: JSON.stringify(corpo) })
+  const corpo = (modelo: string, pensar: boolean) => JSON.stringify({
+    contents: [{ role: 'user', parts: [{ text: prompt }, ...imagens.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dados } }))] }],
+    generationConfig: { responseMimeType: 'application/json', responseSchema: ESQUEMA, ...(pensar ? { thinkingConfig: pensarPouco(modelo) } : {}) },
+  })
+  const tentar = async (modelo: string) => {
+    const url = `${BASE_API}models/${modelo}:generateContent`
+    let r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, true), signal: sinal })
+    // modelo que não aceita o ajuste de "pensar": manda de novo sem ele
+    if (r.status === 400 && /think/i.test(await r.clone().text().catch(() => ''))) r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, false), signal: sinal })
+    // sobrecarga momentânea do Google: uma segunda tentativa costuma passar
+    if (r.status === 503 || r.status === 500) { await esperar(2000); r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, true), signal: sinal }) }
+    return r
+  }
+
   let modelo = modeloGemini()
-  let r: Response
+  let j: RespostaApi | null
   try {
-    r = await tentar(modelo)
+    let r = await tentar(modelo)
     if (r.status === 404) {
       // modelo aposentado: pergunta quais existem e tenta o Flash mais novo
-      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho })
+      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: sinal })
       const novo = l.ok ? escolherModelo(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : null
       if (novo && novo !== modelo) { modelo = novo; r = await tentar(modelo) }
     }
-  } catch {
+    if (!r.ok) throw new ErroImportacao(mensagemErro(r.status, await r.text().catch(() => '')))
+    guardarModelo(modelo)
+    j = await r.json() as RespostaApi
+  } catch (x) {
+    if (x instanceof ErroImportacao) throw x
+    if (o.cancelar?.aborted) throw new ErroImportacao('Leitura cancelada.')
+    if (prazo.aborted) throw new ErroImportacao('O Gemini demorou demais e parei de esperar. Tente de novo; mandar menos prints de cada vez costuma ser mais rápido.')
     throw new ErroImportacao('Sem internet (ou o Google não respondeu). Confira a conexão e tente de novo.')
   }
-  if (r.ok) guardarModelo(modelo)
-  if (!r.ok) throw new ErroImportacao(mensagemErro(r.status, await r.text().catch(() => '')))
-  const j = await r.json().catch(() => null) as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>; promptFeedback?: { blockReason?: string } } | null
   const c = j?.candidates?.[0]
-  const texto = c?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
+  const texto = c?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? '').join('') ?? ''
   if (!texto.trim()) {
     if (j?.promptFeedback?.blockReason || c?.finishReason === 'SAFETY') throw new ErroImportacao('O Gemini recusou essas imagens. Tente prints só da ficha.')
+    if (c?.finishReason === 'MAX_TOKENS') throw new ErroImportacao('O Gemini se enrolou e a resposta veio cortada. Tente de novo, com menos prints de cada vez.')
     throw new ErroImportacao('O Gemini não devolveu nada. Tente de novo.')
   }
   return texto
 }
 
 /** Tudo junto: comprime, manda, lê e confere. */
-export async function lerTreinoDosPrints(arquivos: Blob[], chave: string, lista: Exercicio[], descansoPadrao: number): Promise<TreinoRevisado> {
+export async function lerTreinoDosPrints(arquivos: Blob[], chave: string, lista: Exercicio[], descansoPadrao: number, cancelar?: AbortSignal): Promise<TreinoRevisado> {
   const imagens = await Promise.all(arquivos.map((a) => comprimir(a)))
-  const texto = await chamarGemini(imagens, chave, montarPrompt(lista, descansoPadrao))
+  const texto = await chamarGemini(imagens, chave, montarPrompt(lista, descansoPadrao), fetch, { cancelar })
   return validarTreino(lerResposta(texto), lista, descansoPadrao)
 }

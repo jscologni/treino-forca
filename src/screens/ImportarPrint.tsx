@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, Sparkles, Trash2, X } from 'lucide-react'
 import { GRUPOS, normalizar, type Grupo } from '../lib/exercicios.ts'
-import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini } from '../lib/importarPrint.ts'
+import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini, TEMPO_LIMITE } from '../lib/importarPrint.ts'
 import { avisar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, todosExercicios, useEstado, type ItemImportado } from '../lib/store.ts'
 import { EscolherExercicio, Num } from '../ui.tsx'
@@ -22,8 +22,17 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
   const [trocando, setTrocando] = useState<number | null>(null)
   const arq = useRef<HTMLInputElement>(null)
   const urls = useRef<string[]>([])
+  const parar = useRef<AbortController | null>(null)
+  const [segundos, setSegundos] = useState(0)
 
-  useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), [])
+  useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); parar.current?.abort() }, [])
+  useEffect(() => {
+    if (!lendo) return
+    const inicio = Date.now()
+    setSegundos(0)
+    const t = setInterval(() => setSegundos(Math.floor((Date.now() - inicio) / 1000)), 1000)
+    return () => clearInterval(t)
+  }, [lendo])
 
   const juntar = (fs: FileList | null) => {
     const novos = [...(fs ?? [])].filter((f) => f.type.startsWith('image/')).map((f) => { const url = URL.createObjectURL(f); urls.current.push(url); return { arq: f, url } })
@@ -33,12 +42,14 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
 
   const ler = async () => {
     setLendo(true); setErro('')
+    const ctl = new AbortController()
+    parar.current = ctl
     try {
-      const r = await lerTreinoDosPrints(prints.map((p) => p.arq), chave, todosExercicios(e), e.perfil.descanso)
-      setNome(r.nome); setItens(r.itens)
+      const r = await lerTreinoDosPrints(prints.map((p) => p.arq), chave, todosExercicios(e), e.perfil.descanso, ctl.signal)
+      if (!ctl.signal.aborted) { setNome(r.nome); setItens(r.itens) }
     } catch (x) {
-      setErro(x instanceof ErroImportacao ? x.message : 'Algo deu errado ao ler os prints. Tente de novo.')
-    } finally { setLendo(false) }
+      if (!(x instanceof ErroImportacao && ctl.signal.aborted)) setErro(x instanceof ErroImportacao ? x.message : 'Algo deu errado ao ler os prints. Tente de novo.')
+    } finally { if (parar.current === ctl) { parar.current = null; setLendo(false) } }
   }
 
   // ---------- passo 2: revisão ----------
@@ -141,8 +152,14 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
       <input ref={arq} type="file" accept="image/*" multiple hidden onChange={(x) => { juntar(x.target.files); x.target.value = '' }} />
       <button className="btn fantasma" disabled={lendo} onClick={() => arq.current?.click()}><ImagePlus size={18} /> {prints.length ? 'Adicionar mais prints' : 'Escolher prints'}</button>
       <button className="btn" disabled={!prints.length || !chave || lendo} onClick={ler}>
-        {lendo ? <><LoaderCircle size={18} className="gira" /> Lendo os prints…</> : <><Sparkles size={18} /> Ler treino dos prints</>}
+        {lendo ? <><LoaderCircle size={18} className="gira" /> Lendo os prints… {segundos} s</> : <><Sparkles size={18} /> Ler treino dos prints</>}
       </button>
+      {lendo && (
+        <>
+          <p className="nota" role="status">{segundos < 20 ? 'Costuma levar de 10 a 30 segundos. Deixe esta tela aberta.' : `O Gemini está demorando. Espero até ${TEMPO_LIMITE / 1000} s e aviso se não vier nada.`}</p>
+          <button className="btn fantasma pequeno" onClick={() => { parar.current?.abort(); parar.current = null; setLendo(false) }}><X size={16} /> Cancelar leitura</button>
+        </>
+      )}
       {erro && <p className="erro" role="alert">{erro}</p>}
       <p className="nota">Os prints vão para o Google (Gemini) só para ler a ficha. A chave fica só neste celular e não entra no backup.</p>
     </div>
