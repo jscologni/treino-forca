@@ -128,7 +128,24 @@ const SEM_COTA = '{"error":{"code":429,"message":"Quota exceeded for metric: gen
   let n = 0
   const nenhum = (async (url: string) => url.includes('pageSize') ? new Response(JSON.stringify({ models: lista })) : (n++, new Response(SEM_COTA, { status: 429 }))) as unknown as typeof fetch
   await assert.rejects(chamarGemini(img, 'k', 'p', nenhum), (e: Error) => /cota gratuita/.test(e.message) && /Google: “Quota exceeded/.test(e.message))
-  assert.ok(n >= 2 && n <= 4, `tentou ${n} modelos`)
+  assert.ok(n >= 2 && n <= 6, `tentou ${n} modelos`)
+}
+{
+  // apelido sobrecarregado (503): espera, repete, e depois vai para OUTRA versão, não o Flash igual ao apelido
+  const chamados: string[] = []
+  const esperas: number[] = []
+  const ocupado = (async (url: string) => {
+    if (url.includes('pageSize')) return new Response(JSON.stringify({ models: lista }))
+    const m = url.split('/models/')[1].split(':')[0]
+    chamados.push(m)
+    return m === 'gemini-flash-latest' || m === 'gemini-3.5-flash' ? new Response('{"error":{"code":503,"message":"high demand"}}', { status: 503 }) : sse(txt('{"ok":6}'))
+  }) as unknown as typeof fetch
+  ;(globalThis as any).localStorage?.removeItem?.('treino-forca-gemini-modelo')
+  assert.equal(await chamarGemini(img, 'k', 'p', ocupado, { esperar: async (ms) => { esperas.push(ms) } }), '{"ok":6}')
+  assert.deepEqual(chamados.slice(0, 3), ['gemini-flash-latest', 'gemini-flash-latest', 'gemini-flash-latest'], '3 tentativas no mesmo modelo')
+  assert.deepEqual(esperas.slice(0, 2), [2000, 5000])
+  assert.notEqual(chamados[3], 'gemini-3.5-flash', 'não troca pelo mesmo Flash do apelido')
+  ;(globalThis as any).localStorage?.removeItem?.('treino-forca-gemini-modelo')
 }
 assert.match(mensagemErro(500, '{"error":{"message":"Internal error"}}'), /instável.*Google: “Internal error”/)
 

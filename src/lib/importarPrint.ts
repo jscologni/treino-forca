@@ -190,12 +190,16 @@ function mensagemBase(status: number, corpo: string): string {
 export const TEMPO_LIMITE = 120_000
 /** Sem chegar nenhum pedaço da resposta por esse tempo = travou (o Gemini às vezes fica mudo). */
 export const TEMPO_PARADO = 40_000
+/** Esperas antes de repetir quando o Google diz que o modelo está sobrecarregado. */
+const ESPERAS_SOBRECARGA = [2000, 5000]
+/** Quantos modelos diferentes tentar, no máximo. */
+const MAX_MODELOS = 6
 
 /** "Pensar" não ajuda a ler uma ficha e só demora: pede o mínimo. Cada geração usa um campo diferente.
  *  includeThoughts faz o resumo do pensamento chegar aos poucos — sinal de que não travou. */
 export const pensarPouco = (modelo: string) => (/^gemini-2\./.test(modelo) ? { thinkingBudget: 0 } : { thinkingLevel: 'low', includeThoughts: true })
 
-export type Etapa = 'preparando' | 'enviando' | 'pensando' | 'recebendo' | 'de-novo' | 'outro-modelo'
+export type Etapa = 'preparando' | 'enviando' | 'pensando' | 'recebendo' | 'de-novo' | 'outro-modelo' | 'sobrecarga'
 export type Progresso = { etapa: Etapa; exercicios: number }
 type Pedaco = { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: { blockReason?: string } }
 type OpcoesChamada = {
@@ -265,8 +269,15 @@ export async function chamarGemini(imagens: Imagem[], chave: string, prompt: str
       let r = await enviar()
       // modelo que não aceita o ajuste de "pensar": manda de novo sem ele
       if (r.status === 400 && jeito === 'leve' && /think/i.test(await r.clone().text().catch(() => ''))) { vivo(); r = await enviar(false) }
-      // sobrecarga momentânea do Google: uma segunda tentativa costuma passar
-      if (r.status === 503 || r.status === 500) { clearTimeout(vigia); await esperar(2000); vivo(); r = await enviar() }
+      // sobrecarga momentânea do Google ("high demand"): espera um pouco e tenta mais duas vezes
+      for (const ms of ESPERAS_SOBRECARGA) {
+        if (r.status !== 503 && r.status !== 500) break
+        clearTimeout(vigia)
+        avisa({ etapa: 'sobrecarga', exercicios: 0 })
+        await esperar(ms)
+        vivo()
+        r = await enviar()
+      }
       if (!r.ok) return r
       avisa({ etapa: 'pensando', exercicios: 0 })
       return await lerFluxo(r, vivo, (t) => avisa({ etapa: 'recebendo', exercicios: (t.match(/"nomeOriginal"/g) ?? []).length }), () => avisa({ etapa: 'pensando', exercicios: 0 }))
@@ -280,12 +291,15 @@ export async function chamarGemini(imagens: Imagem[], chave: string, prompt: str
   const tentados = new Set([modelo])
   let lista: string[] | null = null
   /** Os outros modelos que a chave enxerga, do melhor para o pior (pergunta ao Google uma vez só). */
-  const proximo = async () => {
+  const proximo = async (r: Response) => {
     if (!lista) {
       try {
         const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: geral })
         lista = l.ok ? escolherModelos(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : []
       } catch (x) { if (geral.aborted) throw x; lista = [] }
+      // o apelido estava vivo mas ocupado: o Flash mais novo da lista é ele mesmo com outro nome,
+      // então vai para o fim (tenta antes outra versão, que roda em outros servidores)
+      if (modelo === MODELO_PADRAO && r.status !== 404 && lista.length > 1) lista.push(lista.shift()!)
     }
     return lista.find((m) => !tentados.has(m)) ?? null
   }
@@ -294,8 +308,8 @@ export async function chamarGemini(imagens: Imagem[], chave: string, prompt: str
   try {
     avisa({ etapa: 'enviando', exercicios: 0 })
     let res = await tentar(modelo, 'leve')
-    while (res instanceof Response && trocaModelo(res) && tentados.size < 4) {
-      const novo = await proximo()
+    while (res instanceof Response && trocaModelo(res) && tentados.size < MAX_MODELOS) {
+      const novo = await proximo(res)
       if (!novo) break
       modelo = novo
       tentados.add(novo)
