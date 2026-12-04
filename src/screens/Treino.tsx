@@ -18,6 +18,7 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
   const feitas = s.itens.reduce((t, it) => t + it.series.filter((x) => x.feita).length, 0)
   const total = s.itens.reduce((t, it) => t + it.series.length, 0)
   const prox = proximaSerie(s)
+  const obs = e.rotinas.find((r) => r.id === s.rotinaId)?.obs
 
   /** Marca a série, liga o descanso e rola a tela até a próxima série. */
   const marcar = (i: number, j: number) => {
@@ -38,6 +39,7 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
           <p className="meta"><Cronometro s={s} /> <Check size={14} /> {feitas}/{total}</p>
         </div>
       </header>
+      {obs && <p className="obs-treino"><NotebookPen size={16} /> {obs}</p>}
 
       {s.itens.map((it, i) => {
         const ex = exercicio(e, it.ex)

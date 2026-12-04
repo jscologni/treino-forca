@@ -5,7 +5,7 @@ import { EXERCICIOS, novoExercicio, type Equip, type Exercicio, type Grupo } fro
 import { FC_PASSO, fechar, sugerir, ultimaVez, type FC, type Item, type Perfil, type Serie, type Sessao } from './calc.ts'
 
 export type ItemRotina = { ex: string; series: number; repMin: number; repMax: number; descanso: number }
-export type Rotina = { id: string; nome: string; itens: ItemRotina[] }
+export type Rotina = { id: string; nome: string; itens: ItemRotina[]; obs?: string } // obs: observações do treino (aparecem no topo ao treinar)
 /** proxima: rotina escolhida à mão como próximo treino (some depois do próximo treino de rotina). */
 export type Estado = { v: 1; perfil: Perfil; proxima?: string | null; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string>; videos: Record<string, string> }
 
@@ -129,6 +129,15 @@ export const acoes = {
     b[idx] = bpm
     fcViva = { id: s.id, fc: { ...fc, bpm: b } }
     try { localStorage.setItem(CHAVE_FC, JSON.stringify(fcViva)) } catch { /* sem espaço: segue só na memória */ }
+  },
+  /** Sobe (-1) ou desce (+1) a rotina na lista; a ordem dos cards é a ordem do "Próximo". */
+  moverRotina(id: string, d: -1 | 1) {
+    mudar((e) => {
+      const rotinas = [...e.rotinas], i = rotinas.findIndex((r) => r.id === id), j = i + d
+      if (i < 0 || j < 0 || j >= rotinas.length) return e
+      ;[rotinas[i], rotinas[j]] = [rotinas[j], rotinas[i]]
+      return { ...e, rotinas }
+    })
   },
   /** Escolhe à mão o próximo treino (null = volta a seguir a ordem dos cards). */
   escolherProxima(id: string | null) { mudar((e) => ({ ...e, proxima: id })) },

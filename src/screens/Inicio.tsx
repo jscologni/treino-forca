@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CirclePlay, ImagePlus, Pencil, Play, Plus, Repeat, Sticker, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, CirclePlay, ImagePlus, Pencil, Play, Plus, Repeat, Sticker, Trash2 } from 'lucide-react'
 import { duracao, kg, metaDoAno, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
 import { confirmar } from '../lib/janela.ts'
@@ -16,6 +16,7 @@ export function Inicio() {
   const [importar, setImportar] = useState(false)
   const [dia, setDia] = useState<Sessao[] | null>(null)
   const [trocarProx, setTrocarProx] = useState(false)
+  const [ordem, setOrdem] = useState(false)
   const semana = Date.now() - 7 * 864e5
   const daSemana = e.sessoes.filter((s) => s.inicio >= semana)
   const comecar = (r: Rotina | null) => {
@@ -39,7 +40,10 @@ export function Inicio() {
 
       <div className="secao-linha">
         <h2 className="secao">Rotinas</h2>
-        {e.rotinas.length > 1 && <button className="btn-texto" onClick={() => setTrocarProx(true)}><Repeat size={14} /> Trocar próximo</button>}
+        {e.rotinas.length > 1 && <span className="secao-botoes">
+          <button className="btn-texto" onClick={() => setOrdem(true)}><ArrowDownUp size={14} /> Ordem</button>
+          <button className="btn-texto" onClick={() => setTrocarProx(true)}><Repeat size={14} /> Trocar próximo</button>
+        </span>}
       </div>
       {e.rotinas.map((r) => {
         const u = ultimaDaRotina(e.sessoes, r)
@@ -67,6 +71,19 @@ export function Inicio() {
       <CalendarioMes sessoes={e.sessoes} abrir={setDia} />
       <FolhaDoDia dia={dia} fechar={() => setDia(null)} />
 
+      <Sheet aberto={ordem} fechar={() => setOrdem(false)} titulo="Ordem das rotinas">
+        <div className="pilha">
+          <p className="nota">Use as setas para subir ou descer. O “Próximo” segue esta ordem: depois da última feita vem a de baixo.</p>
+          {e.rotinas.map((r, i) => (
+            <div key={r.id} className="linha-ordem">
+              <span>{r.nome}</span>
+              <button className="icone" aria-label={`Subir ${r.nome}`} disabled={i === 0} onClick={() => acoes.moverRotina(r.id, -1)}><ArrowUp size={20} /></button>
+              <button className="icone" aria-label={`Descer ${r.nome}`} disabled={i === e.rotinas.length - 1} onClick={() => acoes.moverRotina(r.id, 1)}><ArrowDown size={20} /></button>
+            </div>
+          ))}
+          <button className="btn" onClick={() => setOrdem(false)}>Pronto</button>
+        </div>
+      </Sheet>
       <Sheet aberto={trocarProx} fechar={() => setTrocarProx(false)} titulo="Próximo treino">
         <div className="pilha">
           <p className="nota">O app segue a ordem dos cards: depois da última rotina feita vem a de baixo (e da última volta para a primeira). Se hoje for outra, escolha aqui. Depois desse treino, ele volta a seguir a ordem.</p>
@@ -92,6 +109,8 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
   const e = useEstado()
   const [r, setR] = useState(inicial)
   const [escolher, setEscolher] = useState(false)
+  // anotações por exercício (as mesmas do card durante o treino); só gravam ao salvar
+  const [notas, setNotas] = useState<Record<string, string>>(() => Object.fromEntries(inicial.itens.map((x) => [x.ex, e.notas?.[x.ex] ?? ''])))
   const item = (i: number, p: Partial<ItemRotina>) => setR({ ...r, itens: r.itens.map((x, j) => (j === i ? faixaReps<ItemRotina>({ ...x, ...p }, p) : x)) })
   const mover = (i: number, d: number) => {
     const itens = [...r.itens], j = i + d
@@ -101,7 +120,10 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
   }
   const existe = e.rotinas.some((x) => x.id === r.id)
   const salvar = () => {
-    mudar((s) => ({ ...s, rotinas: existe ? s.rotinas.map((x) => (x.id === r.id ? r : x)) : [...s.rotinas, r] }))
+    const obs = r.obs?.trim()
+    const rot: Rotina = { id: r.id, nome: r.nome, itens: r.itens, ...(obs ? { obs } : {}) }
+    const novas = Object.fromEntries(r.itens.filter((x) => x.ex in notas).map((x) => [x.ex, notas[x.ex].trim()]))
+    mudar((s) => ({ ...s, notas: { ...s.notas, ...novas }, rotinas: existe ? s.rotinas.map((x) => (x.id === r.id ? rot : x)) : [...s.rotinas, rot] }))
     fechar()
   }
 
@@ -110,6 +132,7 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
   return (
     <div className="pilha">
       <label className="campo"><span>Nome</span><input value={r.nome} placeholder="Ex.: A · Peito e tríceps" onChange={(x) => setR({ ...r, nome: x.target.value })} /></label>
+      <label className="campo"><span>Observações do treino</span><textarea rows={2} value={r.obs ?? ''} placeholder="Ex.: aquecer 10 min na esteira antes" onChange={(x) => setR({ ...r, obs: x.target.value })} /></label>
       {r.itens.map((x, i) => (
         <div key={i + x.ex} className="item-rotina">
           <header>
@@ -127,6 +150,7 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
             <label>Reps mín.<Num rotulo="reps mínimas" valor={x.repMin} passo={1} min={1} mudar={(n) => item(i, { repMin: n })} /></label>
             <label>Reps máx.<Num rotulo="reps máximas" valor={x.repMax} passo={1} min={1} mudar={(n) => item(i, { repMax: n })} /></label>
           </div>
+          <label className="campo obs-ex"><span>Observações</span><input value={notas[x.ex] ?? e.notas?.[x.ex] ?? ''} placeholder="Ex.: banco no furo 4, pegada aberta" onChange={(v) => setNotas({ ...notas, [x.ex]: v.target.value })} /></label>
         </div>
       ))}
       <button className="btn fantasma" onClick={() => setEscolher(true)}><Plus size={18} /> Exercício</button>
