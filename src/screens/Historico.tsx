@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
-import { Download, Flame, Timer, Trash2, Trophy } from 'lucide-react'
-import { duracao, kg, recordes, rm1, RM1_MAX, validas, volume, type Sessao } from '../lib/calc.ts'
+import { Check, Download, Flame, Plus, Sticker, Timer, Trash2, Trophy } from 'lucide-react'
+import { duracao, kg, metaDoAno, recordes, rm1, RM1_MAX, validas, volume, type Sessao } from '../lib/calc.ts'
 import { confirmar } from '../lib/janela.ts'
 import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
-import { Sheet } from '../ui.tsx'
+import { Num, Sheet } from '../ui.tsx'
 import { CalendarioMes } from './Calendario.tsx'
+import { Figurinha } from './Figurinha.tsx'
 
 const data = (t: number) => new Date(t).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' })
 
@@ -48,7 +49,9 @@ export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void })
           </table>
         </section>
       ))}
-      <button className="btn" onClick={() => baixarFIT(s)}><Download size={18} /> Baixar .FIT para o Garmin Connect</button>
+      {s.manual
+        ? <p className="nota">Registrado depois, no Histórico: conta para a meta e o calendário, sem séries.</p>
+        : <button className="btn" onClick={() => baixarFIT(s)}><Download size={18} /> Baixar .FIT para o Garmin Connect</button>}
       {apagar && <button className="btn perigo" onClick={async () => { if (await confirmar('Ele some do histórico e dos gráficos de progresso. Não tem como desfazer.', { titulo: 'Apagar treino?', ok: 'Apagar' })) apagar() }}><Trash2 size={18} /> Apagar treino</button>}
     </div>
   )
@@ -71,26 +74,88 @@ export function FolhaDoDia({ dia, fechar, podeApagar }: { dia: Sessao[] | null; 
   )
 }
 
+const mesmoDia = (a: Date, t: number) => { const b = new Date(t); return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate() }
+
+/** Registrar um treino feito num dia: escolhe a rotina (ou dá um nome) e a duração. */
+function RegistrarTreino({ dia, pronto }: { dia: Date; pronto: () => void }) {
+  const e = useEstado()
+  const [rot, setRot] = useState<string | null>(e.rotinas[0]?.id ?? null)
+  const [nome, setNome] = useState('')
+  const [min, setMin] = useState(60)
+  const r = e.rotinas.find((x) => x.id === rot)
+  const ok = !!r || !!nome.trim()
+  return (
+    <div className="pilha">
+      <p className="nota">Qual treino você fez?</p>
+      {e.rotinas.map((x) => (
+        <button key={x.id} className={'opcao' + (x.id === rot ? ' on' : '')} onClick={() => setRot(x.id)}><span>{x.nome}</span>{x.id === rot && <Check size={18} />}</button>
+      ))}
+      <button className={'opcao' + (rot === null ? ' on' : '')} onClick={() => setRot(null)}><span>Outro treino</span>{rot === null && <Check size={18} />}</button>
+      {rot === null && <label className="campo"><span>Nome</span><input value={nome} placeholder="Ex.: Corrida, Funcional, Pernas" onChange={(x) => setNome(x.target.value)} /></label>}
+      <div className="linha-num"><span>Duração (min)</span><Num rotulo="duração em minutos" valor={min} passo={5} min={5} mudar={setMin} /></div>
+      <button className="btn" disabled={!ok} onClick={() => { acoes.registrarFeito(dia, r?.nome ?? nome, r?.id, min); pronto() }}><Check size={18} /> Registrar treino</button>
+    </div>
+  )
+}
+
+/** Um dia do calendário do Histórico: os treinos dele (se houver) e registrar mais um. */
+function DiaHistorico({ dia, fechar }: { dia: Date | null; fechar: () => void }) {
+  const e = useEstado()
+  const [i, setI] = useState(0)
+  const [novo, setNovo] = useState(false)
+  const [fig, setFig] = useState(false)
+  const doDia = dia ? e.sessoes.filter((s) => mesmoDia(dia, s.inicio)).sort((a, b) => b.inicio - a.inicio) : []
+  const s = doDia[Math.min(i, doDia.length - 1)] ?? null
+  const sair = () => { setI(0); setNovo(false); fechar() }
+  const registrando = novo || !doDia.length
+  const m = metaDoAno(e.sessoes, e.perfil.metaAno)
+  const titulo = dia ? dia.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit' }) : ''
+  return (
+    <Sheet aberto={!!dia} fechar={sair} titulo={registrando ? `Registrar · ${titulo}` : titulo}>
+      {dia && registrando && <RegistrarTreino dia={dia} pronto={() => { setNovo(false); setI(0) }} />}
+      {dia && !registrando && s && (
+        <div className="pilha">
+          {doDia.length > 1 && (
+            <div className="chips" role="tablist">
+              {doDia.map((x, j) => <button key={x.id} role="tab" aria-selected={x === s} className={'chip' + (x === s ? ' on' : '')} onClick={() => setI(j)}>{x.nome}</button>)}
+            </div>
+          )}
+          <h3 className="nome-sessao">{s.nome}</h3>
+          {e.perfil.metaAno > 0 && dia.getFullYear() === m.ano && (
+            <div className="linha-num"><span>Meta {m.ano}: <b>{m.feitos}/{m.meta}</b></span><button className="btn-texto" onClick={() => setFig(true)}><Sticker size={16} /> Figurinha</button></div>
+          )}
+          <DetalheSessao s={s} apagar={() => { acoes.apagarSessao(s.id); setI(0) }} />
+          <button className="btn fantasma" onClick={() => setNovo(true)}><Plus size={18} /> Registrar outro treino neste dia</button>
+        </div>
+      )}
+      <Figurinha aberto={fig} fechar={() => setFig(false)} />
+    </Sheet>
+  )
+}
+
 export function Historico() {
   const e = useEstado()
   const [aberta, setAberta] = useState<Sessao[] | null>(null)
+  const [dia, setDia] = useState<Date | null>(null)
   const lista = [...e.sessoes].reverse()
   return (
     <main className="historico">
       <h1 className="titulo">Histórico</h1>
-      <CalendarioMes sessoes={e.sessoes} abrir={setAberta} />
+      <CalendarioMes sessoes={e.sessoes} abrir={(_, d) => setDia(d)} todosOsDias />
+      <p className="nota">Toque num dia para ver o treino ou registrar um que ficou de fora.</p>
       {!lista.length && <p className="nota">Nenhum treino salvo ainda.</p>}
       <ul className="lista-sessoes">
         {lista.map((s) => (
           <li key={s.id}>
             <button onClick={() => setAberta([s])}>
               <b>{s.nome}</b>
-              <small>{data(s.inicio)} · {duracao(s.fim! - s.inicio)} · {s.itens.reduce((t, it) => t + validas(it).length, 0)} séries · {kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))} kg{s.kcal ? ` · ${s.kcal} kcal` : ''}</small>
+              <small>{data(s.inicio)} · {duracao(s.fim! - s.inicio)} · {s.manual ? 'registrado depois' : `${s.itens.reduce((t, it) => t + validas(it).length, 0)} séries · ${kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))} kg`}{s.kcal ? ` · ${s.kcal} kcal` : ''}</small>
             </button>
           </li>
         ))}
       </ul>
       <FolhaDoDia dia={aberta} fechar={() => setAberta(null)} podeApagar />
+      <DiaHistorico dia={dia} fechar={() => setDia(null)} />
     </main>
   )
 }

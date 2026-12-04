@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Check, CirclePlay, ImagePlus, Pencil, Play, Plus, Repeat, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CirclePlay, ImagePlus, Pencil, Play, Plus, Repeat, Sticker, Trash2 } from 'lucide-react'
 import { duracao, kg, metaDoAno, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
 import { confirmar } from '../lib/janela.ts'
@@ -7,6 +7,7 @@ import { acoes, exercicio, faixaReps, mudar, urlVideo, useEstado, type ItemRotin
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { CalendarioMes } from './Calendario.tsx'
 import { FolhaDoDia } from './Historico.tsx'
+import { Figurinha } from './Figurinha.tsx'
 import { ImportarPrint } from './ImportarPrint.tsx'
 
 export function Inicio() {
@@ -139,6 +140,7 @@ const num1 = (n: number) => n.toFixed(1).replace('.', ',').replace(/,0$/, '')
 
 /** Meta de treinos do ano (Ajustes › Metas): barra até a meta, marca do ritmo e quanto falta. */
 function MetaAno({ sessoes, meta }: { sessoes: Sessao[]; meta: number }) {
+  const [fig, setFig] = useState(false)
   if (meta <= 0) return null
   const m = metaDoAno(sessoes, meta)
   const batida = m.feitos >= m.meta
@@ -150,7 +152,11 @@ function MetaAno({ sessoes, meta }: { sessoes: Sessao[]; meta: number }) {
         <i style={{ width: `${m.fracao * 100}%` }} />
         {!batida && <em style={{ left: `${Math.min(100, (m.esperado / m.meta) * 100)}%` }} title="onde deveria estar hoje" />}
       </div>
-      <small className={m.diferenca < 0 && !batida ? 'atras' : ''}>{ritmo}{m.faltam > 0 && ` · faltam ${m.faltam} (${num1(m.porSemana)} por semana)`}</small>
+      <div className="meta-rodape">
+        <small className={m.diferenca < 0 && !batida ? 'atras' : ''}>{ritmo}{m.faltam > 0 && ` · faltam ${m.faltam} (${num1(m.porSemana)} por semana)`}</small>
+        <button className="btn-texto" onClick={() => setFig(true)}><Sticker size={16} /> Figurinha</button>
+      </div>
+      <Figurinha aberto={fig} fechar={() => setFig(false)} />
     </section>
   )
 }

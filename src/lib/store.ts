@@ -182,6 +182,17 @@ export const acoes = {
     return r
   },
   descartar() { mudar((e) => ({ ...e, atual: null })); limparFC() },
+  /** Registra um treino feito num dia que passou (Histórico › tocar no dia): conta para a meta e o
+   *  calendário, sem séries. Começa às 18h (ou, se for hoje e ainda não deu 18h, termina agora). */
+  registrarFeito(dia: Date, nome: string, rotinaId: string | undefined, minutos: number): Sessao {
+    const e = ler()
+    const dur = Math.max(5, minutos) * 60000
+    let inicio = new Date(dia.getFullYear(), dia.getMonth(), dia.getDate(), 18).getTime()
+    if (inicio + dur > Date.now()) inicio = Math.max(new Date(dia.getFullYear(), dia.getMonth(), dia.getDate()).getTime(), Date.now() - dur)
+    const s: Sessao = { id: Date.now().toString(36), nome: nome.trim() || 'Treino', rotinaId, inicio, fim: inicio + dur, itens: [], fc: null, kcal: Math.round((5 * e.perfil.peso * dur) / 3600000), manual: true }
+    mudar((x) => ({ ...x, sessoes: [...x.sessoes, s].sort((a, b) => a.inicio - b.inicio) }))
+    return s
+  },
   apagarSessao(id: string) { mudar((e) => ({ ...e, sessoes: e.sessoes.filter((s) => s.id !== id) })) },
   /** Salva o treino em andamento como rotina nova. */
   virarRotina(nome: string) {

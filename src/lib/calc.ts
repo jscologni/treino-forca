@@ -3,7 +3,7 @@
 export type Serie = { kg: number; reps: number; feita?: number; aquec?: boolean; ini?: number; fcMed?: number; fcMax?: number }
 export type Item = { ex: string; repMin: number; repMax: number; descanso: number; series: Serie[] }
 export type FC = { t0: number; bpm: number[] } // uma leitura a cada FC_PASSO ms; 0 = sem leitura
-export type Sessao = { id: string; nome: string; rotinaId?: string; inicio: number; fim?: number; itens: Item[]; fc: FC | null; kcal?: number; fcMed?: number; fcMax?: number }
+export type Sessao = { id: string; nome: string; rotinaId?: string; inicio: number; fim?: number; itens: Item[]; fc: FC | null; kcal?: number; fcMed?: number; fcMax?: number; manual?: boolean } // manual: registrado depois, no Histórico (sem séries)
 /** idade/sexo ficaram só para as calorias de treinos antigos com FC (fora dos Ajustes). metaAno 0 = sem meta. */
 export type Perfil = { peso: number; altura: number; idade: number; sexo: 'M' | 'F'; descanso: number; metaAno: number }
 

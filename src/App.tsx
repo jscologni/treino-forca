@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import { Dumbbell, History, LineChart, Settings } from 'lucide-react'
+import { Dumbbell, History, LineChart, Settings, Sticker } from 'lucide-react'
 import { kg, type Sessao } from './lib/calc.ts'
 import { ajustarDescanso, pararDescanso, useDescanso, useTelaAcesa, useTique } from './lib/descanso.ts'
 import { exercicio, ler, useEstado } from './lib/store.ts'
 import { Ajustes } from './screens/Ajustes.tsx'
+import { Figurinha } from './screens/Figurinha.tsx'
 import { DetalheSessao, Historico, Progresso } from './screens/Historico.tsx'
 import { Inicio } from './screens/Inicio.tsx'
 import { proximaSerie, relogio, Treino } from './screens/Treino.tsx'
@@ -20,6 +21,7 @@ export default function App() {
   const e = useEstado()
   const [aba, setAba] = useState<(typeof ABAS)[number]['id']>('treino')
   const [resumo, setResumo] = useState<Sessao | null>(null)
+  const [fig, setFig] = useState(false)
   const treinando = !!e.atual
   useTelaAcesa(treinando)
 
@@ -38,8 +40,10 @@ export default function App() {
         ))}
       </nav>
       <Sheet aberto={!!resumo} fechar={() => setResumo(null)} titulo="Treino salvo 💪">
+        {resumo && e.perfil.metaAno > 0 && <button className="btn fantasma" onClick={() => setFig(true)}><Sticker size={18} /> Figurinha da meta para a foto</button>}
         {resumo && <DetalheSessao s={resumo} />}
       </Sheet>
+      <Figurinha aberto={fig} fechar={() => setFig(false)} />
       <Janelas />
     </>
   )

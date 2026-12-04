@@ -7,8 +7,9 @@ const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julh
 /** Chave do dia no fuso do celular (o treino das 23h fica no dia certo). */
 const chave = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
 
-/** Mês de treinos: dia com treino aceso; tocar abre o(s) treino(s) do dia (mais recente primeiro). */
-export function CalendarioMes({ sessoes, abrir }: { sessoes: Sessao[]; abrir: (doDia: Sessao[]) => void }) {
+/** Mês de treinos: dia com treino aceso; tocar abre o(s) treino(s) do dia (mais recente primeiro).
+ *  `todosOsDias`: qualquer dia até hoje é tocável (Histórico: para registrar um treino esquecido). */
+export function CalendarioMes({ sessoes, abrir, todosOsDias }: { sessoes: Sessao[]; abrir: (doDia: Sessao[], dia: Date) => void; todosOsDias?: boolean }) {
   const hoje = new Date()
   const [mes, setMes] = useState(() => new Date(hoje.getFullYear(), hoje.getMonth(), 1))
   const porDia = useMemo(() => {
@@ -46,8 +47,8 @@ export function CalendarioMes({ sessoes, abrir }: { sessoes: Sessao[]; abrir: (d
           const ehHoje = ehMesAtual && d === hoje.getDate()
           const cls = 'cal-dia' + (lista ? ' feito' : '') + (ehHoje ? ' hoje' : '') + (futuro ? ' futuro' : '')
           const rotulo = `${d} de ${MESES[m].toLowerCase()}${lista ? `: ${lista.length} ${lista.length === 1 ? 'treino' : 'treinos'}` : ''}`
-          return lista
-            ? <button key={d} className={cls} aria-label={rotulo} onClick={() => abrir(lista)}>{d}{lista.length > 1 && <i className="cal-mais" aria-hidden />}</button>
+          return lista || (todosOsDias && !futuro)
+            ? <button key={d} className={cls} aria-label={lista ? rotulo : `${rotulo}: registrar treino`} onClick={() => abrir(lista ?? [], dia)}>{d}{lista && lista.length > 1 && <i className="cal-mais" aria-hidden />}</button>
             : <span key={d} className={cls} aria-label={rotulo}>{d}</span>
         })}
       </div>
