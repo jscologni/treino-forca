@@ -10,6 +10,11 @@ const set = (x: Descanso) => { d = x; ouvintes.forEach((o) => o()) }
 
 export const useDescanso = () => useSyncExternalStore((o) => (ouvintes.add(o), () => ouvintes.delete(o)), () => d)
 
+// O Android segura os timers com o app em segundo plano: ao voltar, confere se já acabou.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && d && Date.now() >= d.fim) acabou()
+})
+
 export function iniciarDescanso(seg: number) {
   if (seg <= 0) return
   set({ fim: Date.now() + seg * 1000, total: seg * 1000 })
@@ -29,6 +34,8 @@ function agendar() {
 }
 
 function acabou() {
+  if (!d) return
+  clearTimeout(alarme)
   set(null)
   navigator.vibrate?.([400, 150, 400, 150, 400])
   apitar()
@@ -39,18 +46,22 @@ function acabou() {
 let ac: AudioContext | null = null
 /** Precisa ser chamado uma vez dentro de um toque para o navegador liberar o som. */
 export function liberarSom() { ac ??= new AudioContext(); if (ac.state === 'suspended') ac.resume() }
-function apitar() {
+
+/** Bipes curtos (Hz, um depois do outro). Usa o mesmo áudio liberado no toque. */
+export function bipar(freqs: number[], passo = 0.16, dur = 0.12, vol = 0.3) {
   if (!ac) return
-  ;[0, 0.25, 0.5].forEach((t, i) => {
-    const o = ac!.createOscillator(), g = ac!.createGain()
-    o.frequency.value = i === 2 ? 1320 : 880
-    g.gain.setValueAtTime(0.35, ac!.currentTime + t)
-    g.gain.exponentialRampToValueAtTime(0.001, ac!.currentTime + t + 0.18)
-    o.connect(g).connect(ac!.destination)
-    o.start(ac!.currentTime + t)
-    o.stop(ac!.currentTime + t + 0.2)
+  if (ac.state === 'suspended') ac.resume()
+  const a = ac
+  freqs.forEach((f, i) => {
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime + i * passo
+    o.frequency.value = f
+    g.gain.setValueAtTime(vol, t)
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+    o.connect(g).connect(a.destination)
+    o.start(t); o.stop(t + dur + 0.02)
   })
 }
+const apitar = () => bipar([880, 880, 1320], 0.25, 0.18, 0.35)
 
 /** Re-renderiza a cada `ms` enquanto `ativo`. */
 export function useTique(ativo: boolean, ms = 250) {
@@ -66,10 +77,13 @@ export function useTique(ativo: boolean, ms = 250) {
 export function useTelaAcesa(ativo: boolean) {
   useEffect(() => {
     if (!ativo || !('wakeLock' in navigator)) return
-    let lock: WakeLockSentinel | null = null
-    const pedir = () => { if (document.visibilityState === 'visible') navigator.wakeLock.request('screen').then((l) => (lock = l)).catch(() => {}) }
+    let lock: WakeLockSentinel | null = null, saiu = false
+    const pedir = () => {
+      if (document.visibilityState !== 'visible') return
+      navigator.wakeLock.request('screen').then((l) => { if (saiu) l.release(); else lock = l }).catch(() => {})
+    }
     pedir()
     document.addEventListener('visibilitychange', pedir)
-    return () => { document.removeEventListener('visibilitychange', pedir); lock?.release() }
+    return () => { saiu = true; document.removeEventListener('visibilitychange', pedir); lock?.release() }
   }, [ativo])
 }

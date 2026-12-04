@@ -1,5 +1,6 @@
 import Toybox.Activity;
 import Toybox.ActivityRecording;
+import Toybox.Application;
 import Toybox.Attention;
 import Toybox.FitContributor;
 import Toybox.Lang;
@@ -31,12 +32,22 @@ class Treino {
     hidden var campoTotal;
     hidden var tique;
     hidden var avisou = false;
-    hidden var DESCANSOS;
+    hidden var fechado = false;
+    hidden var DESCANSOS as Array<Number> = [60, 90, 120, 150, 180] as Array<Number>;
 
     function initialize() {
-        DESCANSOS = [60, 90, 120, 150, 180];
         contador = new Contador();
+        var salvo = Application.Storage.getValue("descanso");
+        if (salvo != null && DESCANSOS.indexOf(salvo) >= 0) {
+            descansoSeg = salvo;
+        }
         Sensor.setEnabledSensors([Sensor.SENSOR_HEARTRATE]);
+        tique = new Timer.Timer();
+        tique.start(method(:aCadaSegundo), 1000, true);
+    }
+
+    // A gravação só nasce no START (abrir e sair do app não deixa sessão pendurada)
+    hidden function criarSessao() {
         sessao = ActivityRecording.createSession({
             :name => "Musculação",
             :sport => Activity.SPORT_TRAINING,
@@ -46,13 +57,15 @@ class Treino {
             { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "reps" });
         campoTotal = sessao.createField("reps_total", 1, FitContributor.DATA_TYPE_UINT16,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "reps" });
-        tique = new Timer.Timer();
-        tique.start(method(:aCadaSegundo), 1000, true);
     }
 
     // Botão START: começa o treino / termina a série / começa a próxima série
     function alternar() {
+        if (fechado) {
+            return;
+        }
         if (estado == PRONTO) {
+            criarSessao();
             sessao.start();
             Sensor.registerSensorDataListener(method(:aoSensor),
                 { :period => 1, :accelerometer => { :enabled => true, :sampleRate => 25 } });
@@ -89,6 +102,11 @@ class Treino {
         sessao.addLap();
     }
 
+    // Reps do treino contando a série em andamento
+    function repsAgora() {
+        return estado == SERIE ? repsTotal + contador.reps() : repsTotal;
+    }
+
     // UP/DOWN: corrige as reps (na série atual ou na que acabou de terminar)
     function ajustarReps(d) {
         if (estado == SERIE) {
@@ -107,6 +125,7 @@ class Treino {
     function proximoDescanso() {
         var i = DESCANSOS.indexOf(descansoSeg);
         descansoSeg = DESCANSOS[(i + 1) % DESCANSOS.size()];
+        Application.Storage.setValue("descanso", descansoSeg);
         if (estado == DESCANSO) {
             descansoFim = System.getTimer() + descansoSeg * 1000;
             avisou = false;
@@ -114,8 +133,8 @@ class Treino {
     }
 
     function faltaDescanso() {
-        var f = (descansoFim - System.getTimer()) / 1000;
-        return f > 0 ? f : 0;
+        var ms = descansoFim - System.getTimer();
+        return ms > 0 ? (ms + 999) / 1000 : 0; // arredonda para cima: 90 s começa em 1:30
     }
 
     function aoSensor(d as Sensor.SensorData) as Void {
@@ -144,26 +163,45 @@ class Treino {
     }
 
     function salvar() {
-        if (estado == SERIE) {
-            fecharSerie();
-        }
-        campoReps.setData(repsUltima); // a última volta fecha no save()
-        campoTotal.setData(repsTotal);
-        encerrar();
-        sessao.save();
+        gravar();
         System.exit();
     }
 
     function descartar() {
-        encerrar();
-        sessao.discard();
+        if (!fechado) {
+            encerrar();
+            if (sessao != null) {
+                sessao.discard();
+            }
+        }
         System.exit();
     }
 
+    // O sistema fechou o app (ou acabou a bateria do app): não perde o treino, salva.
+    function aoParar() {
+        gravar();
+    }
+
+    hidden function gravar() {
+        if (fechado) {
+            return;
+        }
+        if (estado == SERIE) {
+            fecharSerie();
+        }
+        encerrar();
+        if (sessao != null) {
+            campoReps.setData(repsUltima); // a última volta fecha no save()
+            campoTotal.setData(repsTotal);
+            sessao.save();
+        }
+    }
+
     hidden function encerrar() {
+        fechado = true;
         tique.stop();
         Sensor.unregisterSensorDataListener();
-        if (sessao.isRecording()) {
+        if (sessao != null && sessao.isRecording()) {
             sessao.stop();
         }
     }

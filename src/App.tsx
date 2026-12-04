@@ -56,12 +56,12 @@ function BarraDescanso() {
   const d = useDescanso()
   useTique(!!d)
   if (!d) return null
-  const falta = d.fim - Date.now()
+  const falta = Math.max(0, d.fim - Date.now())
   const s = ler().atual, p = s && proximaSerie(s)
   const x = p && s!.itens[p.i].series[p.j]
   return (
     <div className="descanso" role="timer" aria-live="off">
-      <div className="descanso-barra" style={{ transform: `scaleX(${Math.max(0, falta / d.total)})` }} />
+      <div className="descanso-barra" style={{ transform: `scaleX(${Math.min(1, falta / d.total)})` }} />
       <div className="descanso-txt">
         <b>{relogio(falta + 999)}</b>
         <span>{x ? `Próxima: ${exercicio(ler(), s!.itens[p!.i].ex).nome} · ${kg(x.kg)} kg × ${x.reps}` : 'Descanso'}</span>

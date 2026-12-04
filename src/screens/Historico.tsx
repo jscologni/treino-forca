@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Download, Flame, Heart, Timer, Trash2, Trophy } from 'lucide-react'
-import { duracao, kg, recordes, rm1, validas, volume, type Sessao } from '../lib/calc.ts'
+import { duracao, kg, recordes, rm1, RM1_MAX, validas, volume, type Sessao } from '../lib/calc.ts'
 import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
 import { Sheet } from '../ui.tsx'
 
@@ -90,9 +90,15 @@ export function Progresso() {
   const [ex, setEx] = useState<string | null>(null)
   const atual = ex ?? feitos[0]
   const pontos: Ponto[] = e.sessoes.flatMap((s) => s.itens.filter((it) => it.ex === atual && validas(it).length).map((it) => {
-    const v = validas(it), melhor = v.reduce((a, b) => (rm1(b.kg, b.reps) > rm1(a.kg, a.reps) ? b : a))
+    // melhor série: maior 1RM estimado; empate (ex.: tudo acima de 15 reps) → maior carga, depois mais reps
+    const v = validas(it), melhor = v.reduce((a, b) => {
+      const d = rm1(b.kg, b.reps) - rm1(a.kg, a.reps)
+      return d > 0 || (d === 0 && (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps))) ? b : a
+    })
     return { t: s.inicio, rm: rm1(melhor.kg, melhor.reps), kg: melhor.kg, reps: melhor.reps, vol: volume(it) }
   }))
+  // se alguma vez passou de 15 reps, o 1RM estimado não vale: mostra a carga
+  const porCarga = pontos.some((p) => p.rm === 0)
 
   return (
     <main className="progresso">
@@ -103,14 +109,14 @@ export function Progresso() {
             {feitos.map((id) => <option key={id} value={id}>{exercicio(e, id).nome}</option>)}
           </select>
           <div className="resumo-semana">
-            <div><b>{kg(Math.round(Math.max(...pontos.map((p) => p.rm))))}</b><span>melhor 1RM est.</span></div>
+            <div><b>{Math.max(...pontos.map((p) => p.rm)) ? kg(Math.round(Math.max(...pontos.map((p) => p.rm)))) : '–'}</b><span>melhor 1RM est.</span></div>
             <div><b>{kg(Math.max(...pontos.map((p) => p.kg)))}</b><span>maior carga</span></div>
             <div><b>{pontos.length}</b><span>treinos</span></div>
           </div>
-          <Grafico pontos={pontos} />
+          <Grafico key={atual} pontos={pontos} porCarga={porCarga} />
           <table className="tabela-prog">
             <thead><tr><th>Data</th><th>Melhor série</th><th>1RM est.</th><th>Volume</th></tr></thead>
-            <tbody>{[...pontos].reverse().map((p) => <tr key={p.t}><td>{new Date(p.t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</td><td>{kg(p.kg)} × {p.reps}</td><td>{kg(Math.round(p.rm))}</td><td>{kg(Math.round(p.vol))}</td></tr>)}</tbody>
+            <tbody>{[...pontos].reverse().map((p, i) => <tr key={i}><td>{new Date(p.t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })}</td><td>{kg(p.kg)} × {p.reps}</td><td>{p.rm ? kg(Math.round(p.rm)) : '–'}</td><td>{kg(Math.round(p.vol))}</td></tr>)}</tbody>
           </table>
         </>
       )}
@@ -118,12 +124,13 @@ export function Progresso() {
   )
 }
 
-/** 1RM estimado ao longo do tempo. Toque num ponto para ver o valor. */
-function Grafico({ pontos }: { pontos: Ponto[] }) {
+/** 1RM estimado (ou a carga, se as reps passam de 15) ao longo do tempo. Toque num ponto para ver. */
+function Grafico({ pontos, porCarga }: { pontos: Ponto[]; porCarga: boolean }) {
   const [sel, setSel] = useState<number | null>(null)
   if (pontos.length < 2) return <p className="nota">O gráfico aparece a partir do segundo treino com este exercício.</p>
   const W = 340, H = 180, L = 36, R = 12, T = 16, B = 24
-  const ys = pontos.map((p) => p.rm), lo = Math.floor(Math.min(...ys) * 0.95), hi = Math.ceil(Math.max(...ys) * 1.02)
+  const val = (p: Ponto) => (porCarga ? p.kg : p.rm)
+  const ys = pontos.map(val), lo = Math.floor(Math.min(...ys) * 0.95), hi = Math.ceil(Math.max(...ys) * 1.02)
   const t0 = pontos[0].t, t1 = pontos.at(-1)!.t
   const x = (t: number) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R)
   const y = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B)
@@ -131,20 +138,20 @@ function Grafico({ pontos }: { pontos: Ponto[] }) {
   const dm = (t: number) => new Date(t).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
   return (
     <figure className="grafico">
-      <figcaption>1RM estimado (kg)</figcaption>
-      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Evolução do 1RM estimado">
-        {[lo, (lo + hi) / 2, hi].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grade" /><text x={L - 6} y={y(v) + 4} textAnchor="end">{Math.round(v)}</text></g>)}
+      <figcaption>{porCarga ? `Carga da melhor série (kg) · acima de ${RM1_MAX} reps o 1RM não é estimado` : '1RM estimado (kg)'}</figcaption>
+      <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={porCarga ? 'Evolução da carga' : 'Evolução do 1RM estimado'}>
+        {[...new Set([lo, (lo + hi) / 2, hi])].map((v) => <g key={v}><line x1={L} x2={W - R} y1={y(v)} y2={y(v)} className="grade" /><text x={L - 6} y={y(v) + 4} textAnchor="end">{Math.round(v)}</text></g>)}
         <text x={L} y={H - 6}>{dm(t0)}</text><text x={W - R} y={H - 6} textAnchor="end">{dm(t1)}</text>
-        <polyline points={pontos.map((q) => `${x(q.t)},${y(q.rm)}`).join(' ')} className="linha" />
+        <polyline points={pontos.map((q) => `${x(q.t)},${y(val(q))}`).join(' ')} className="linha" />
         {p && <line x1={x(p.t)} x2={x(p.t)} y1={T} y2={H - B} className="mira" />}
         {pontos.map((q, i) => (
           <g key={i} onClick={() => setSel(i)} onPointerEnter={() => setSel(i)}>
-            <circle cx={x(q.t)} cy={y(q.rm)} r={14} fill="transparent" />
-            <circle cx={x(q.t)} cy={y(q.rm)} r={sel === i ? 5.5 : 4} className="ponto" />
+            <circle cx={x(q.t)} cy={y(val(q))} r={14} fill="transparent" />
+            <circle cx={x(q.t)} cy={y(val(q))} r={sel === i ? 5.5 : 4} className="ponto" />
           </g>
         ))}
       </svg>
-      {p && <p className="dica-grafico">{dm(p.t)}: <b>{kg(Math.round(p.rm))} kg</b> (melhor série {kg(p.kg)} × {p.reps})</p>}
+      {p && <p className="dica-grafico">{dm(p.t)}: <b>{kg(Math.round(val(p) * 10) / 10)} kg</b> (melhor série {kg(p.kg)} × {p.reps})</p>}
     </figure>
   )
 }

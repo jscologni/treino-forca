@@ -32,7 +32,7 @@ export function gerarFIT(s: Sessao, ex: (id: string) => Exercicio): Uint8Array {
     const ini = x.ini ?? x.feita! - (x.reps * 3 + 5) * 1000
     w(M.SET, {
       timestamp: d(x.feita!), startTime: d(ini), duration: seg(x.feita! - ini), setType: 'active',
-      repetitions: x.reps, weight: x.kg > 0 ? x.kg : undefined, weightDisplayUnit: 'kilogram',
+      repetitions: x.reps, ...(x.kg > 0 ? { weight: x.kg, weightDisplayUnit: 'kilogram' } : {}),
       category: [e.cat], categorySubtype: e.sub !== undefined ? [e.sub] : undefined, messageIndex: idx++,
     })
     const prox = series[i + 1]

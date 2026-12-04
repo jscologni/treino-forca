@@ -1,6 +1,7 @@
 import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Sensor;
 import Toybox.WatchUi;
 
 // Tela única: tempo de treino em cima, FC grande no meio, calorias e, menorzinho,
@@ -30,6 +31,11 @@ class CargaView extends WatchUi.View {
         var ms = (info != null && info.timerTime != null) ? info.timerTime : 0;
         var kcal = (info != null && info.calories != null) ? info.calories : 0;
         var bpm = (info != null) ? info.currentHeartRate : null;
+        if (bpm == null) {
+            // antes do START a atividade ainda não existe: lê direto do sensor
+            var s = Sensor.getInfo();
+            bpm = (s != null) ? s.heartRate : null;
+        }
 
         // linha de cima: em que pé está
         dc.setColor(treino.estado == DESCANSO ? CINZA : VOLT, Graphics.COLOR_TRANSPARENT);
@@ -42,8 +48,11 @@ class CargaView extends WatchUi.View {
 
         // frequência cardíaca (o número maior da tela)
         dc.setColor(FC, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(cx, h * 0.49, Graphics.FONT_NUMBER_HOT, bpm == null ? "--" : bpm.toString(), meio);
-        dc.drawText(cx + w * 0.27, h * 0.43, Graphics.FONT_XTINY, "bpm", meio);
+        var txt = bpm == null ? "--" : bpm.toString();
+        dc.drawText(cx, h * 0.49, Graphics.FONT_NUMBER_HOT, txt, meio);
+        // "bpm" logo à direita do número, acompanhando 2 ou 3 dígitos
+        var dir = cx + dc.getTextWidthInPixels(txt, Graphics.FONT_NUMBER_HOT) / 2 + 4;
+        dc.drawText(dir, h * 0.43, Graphics.FONT_XTINY, "bpm", Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
 
         // calorias
         dc.setColor(KCAL, Graphics.COLOR_TRANSPARENT);

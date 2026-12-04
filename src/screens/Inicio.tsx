@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { duracao, kg, volume } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
-import { acoes, exercicio, mudar, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
+import { acoes, exercicio, faixaReps, mudar, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 
 export function Inicio() {
@@ -15,7 +15,8 @@ export function Inicio() {
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     acoes.comecar(r)
   }
-  const ultimaDe = (r: Rotina) => e.sessoes.findLast((s) => s.nome === r.nome)
+  // pelo id (sobrevive a renomear a rotina); treinos antigos, sem id, pelo nome
+  const ultimaDe = (r: Rotina) => e.sessoes.findLast((s) => (s.rotinaId ? s.rotinaId === r.id : s.nome === r.nome))
 
   return (
     <main className="inicio">
@@ -59,7 +60,7 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
   const e = useEstado()
   const [r, setR] = useState(inicial)
   const [escolher, setEscolher] = useState(false)
-  const item = (i: number, p: Partial<ItemRotina>) => setR({ ...r, itens: r.itens.map((x, j) => (j === i ? { ...x, ...p } : x)) })
+  const item = (i: number, p: Partial<ItemRotina>) => setR({ ...r, itens: r.itens.map((x, j) => (j === i ? faixaReps<ItemRotina>({ ...x, ...p }, p) : x)) })
   const mover = (i: number, d: number) => {
     const itens = [...r.itens], j = i + d
     if (j < 0 || j >= itens.length) return

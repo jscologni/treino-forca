@@ -18,7 +18,7 @@ export type Fase = 'apoiar' | 'contando' | 'fim'
 export type Evento = 'pronto' | 'rep' | 'fim' | null
 type Amostra = { t: number; a: number[]; v: number[]; m: number }
 /** Um contador de meias-voltas para um tipo de sinal. Os dois rodam juntos; vale o do modo detectado. */
-type Canal = { campo: 'a' | 'v'; min: number; eixo: number[]; lado: number; meias: number; ultima: number }
+type Canal = { campo: 'a' | 'v'; min: number; eixo: number[]; lado: number; meias: number; ultima: number; meio: number; lim: number }
 
 const dot = (u: number[], v: number[]) => u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
 
@@ -26,6 +26,7 @@ export class Contador {
   fase: Fase = 'apoiar'
   giro = false
   private decidido = false // só mostra reps depois de saber se é giro ou sobe-e-desce
+  private travado = false // depois de ~2 reps o modo não muda mais (senão a contagem pula de canal)
   extra = 0
   limiarMin: number
   esperaFim: number
@@ -44,10 +45,11 @@ export class Contador {
     this.esperaFim = esperaFim
     this.canais = [this.canal('v', limiarMin), this.canal('a', 0.5)]
   }
-  private canal = (campo: 'a' | 'v', min: number): Canal => ({ campo, min, eixo: [0, 0, 1], lado: 0, meias: 0, ultima: -1 })
+  private canal = (campo: 'a' | 'v', min: number): Canal => ({ campo, min, eixo: [0, 0, 1], lado: 0, meias: 0, ultima: -1, meio: 0, lim: Infinity })
   private get ativo() { return this.canais[this.giro ? 1 : 0] }
   get meias() { return this.ativo.meias }
-  get reps() { return Math.max(0, (this.decidido ? Math.ceil(this.meias / 2) : 0) + this.extra) }
+  private get base() { return this.decidido ? Math.ceil(this.meias / 2) : 0 }
+  get reps() { return Math.max(0, this.base + this.extra) }
 
   /** Uma amostra: tempo em ms e aceleração com gravidade em m/s². */
   push(t: number, x: number, y: number, z: number): Evento {
@@ -80,15 +82,16 @@ export class Contador {
       this.buf = []
       this.canais = [this.canal('v', this.limiarMin), this.canal('a', 0.5)]
       this.decidido = false
+      this.travado = false
       return 'pronto'
     }
     if (this.fase === 'fim') return null
 
     const antes = this.reps
     if (quieto < 700) for (const c of this.canais) this.meiaVolta(c, t) // parado não conta (só a média se ajustando)
-    if (this.fase === 'contando' && this.n % 5 === 0) this.analisar()
+    if (this.n % 5 === 0) { this.analisar(); for (const c of this.canais) this.faixa(c) }
     if (this.reps > antes) return 'rep'
-    if (this.meias > 0 && quieto > this.esperaFim) {
+    if (this.decidido && this.meias > 0 && quieto > this.esperaFim) {
       this.fase = 'fim'
       return 'fim'
     }
@@ -96,17 +99,23 @@ export class Contador {
   }
 
   /** Ajuste manual (±1 rep). */
-  ajustar(d: number) { this.extra = Math.max(-Math.ceil(this.meias / 2), this.extra + d) }
+  ajustar(d: number) { this.extra = Math.max(-this.base, this.extra + d) }
 
-  private meiaVolta(c: Canal, t: number) {
+  /** Meio e limiar do canal pela janela de 3 s (recalculado a cada 5 amostras). */
+  private faixa(c: Canal) {
+    if (this.buf.length < 2) return
     let lo = Infinity, hi = -Infinity
     for (const s of this.buf) { const v = dot(s[c.campo], c.eixo); lo = Math.min(lo, v); hi = Math.max(hi, v) }
     // velocidade já gira em torno de zero; no giro, a média lenta demora a assentar e o
     // limiar fica em volta do meio da janela
-    const meio = c.campo === 'a' ? (hi + lo) / 2 : 0
-    const lim = Math.max(c.min, 0.35 * (c.campo === 'a' ? (hi - lo) / 2 : Math.max(hi, -lo)))
-    const p = dot(this.buf.at(-1)![c.campo], c.eixo) - meio
-    const novo = p > lim ? 1 : p < -lim ? -1 : 0
+    c.meio = c.campo === 'a' ? (hi + lo) / 2 : 0
+    c.lim = Math.max(c.min, 0.35 * (c.campo === 'a' ? (hi - lo) / 2 : Math.max(hi, -lo)))
+  }
+
+  private meiaVolta(c: Canal, t: number) {
+    if (!this.buf.length) return
+    const p = dot(this.buf.at(-1)![c.campo], c.eixo) - c.meio
+    const novo = p > c.lim ? 1 : p < -c.lim ? -1 : 0
     if (novo !== 0 && novo !== c.lado && t - c.ultima > 300) { c.meias++; c.lado = novo; c.ultima = t }
   }
 
@@ -118,7 +127,8 @@ export class Contador {
     for (const s of this.buf) { mm += s.m; m2 += s.m * s.m; pa += dot(s.a, eA) ** 2 }
     const k = this.buf.length
     const dpMag = Math.sqrt(Math.max(0, m2 / k - (mm / k) ** 2)), dpA = Math.sqrt(pa / k)
-    if (dpA > 0.3) { this.giro = dpMag < 0.4 * dpA; this.decidido = true }
+    if (dpA > 0.3 && !this.travado) { this.giro = dpMag < 0.4 * dpA; this.decidido = true }
+    if (this.decidido && this.meias >= 4) this.travado = true
     for (const c of this.canais) {
       let e = c.campo === 'a' ? eA : this.principal((x) => x.v, c.eixo)
       if (dot(e, c.eixo) < 0) e = e.map((x) => -x)

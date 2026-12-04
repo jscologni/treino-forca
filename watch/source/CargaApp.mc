@@ -19,6 +19,12 @@ class CargaApp extends Application.AppBase {
         treino = new Treino();
     }
 
+    function onStop(state) {
+        if (treino != null) {
+            treino.aoParar();
+        }
+    }
+
     function getInitialView() {
         return [new CargaView(treino), new CargaDelegate(treino)];
     }
@@ -73,7 +79,7 @@ class CargaDelegate extends WatchUi.BehaviorDelegate {
         m.addItem(new WatchUi.MenuItem("Continuar", null, :continuar, null));
         m.addItem(new WatchUi.MenuItem("Descanso", treino.descansoSeg + " s", :descanso, null));
         if (treino.estado != PRONTO) {
-            m.addItem(new WatchUi.MenuItem("Salvar treino", treino.repsTotal + " reps", :salvar, null));
+            m.addItem(new WatchUi.MenuItem("Salvar treino", treino.repsAgora() + " reps", :salvar, null));
             m.addItem(new WatchUi.MenuItem("Descartar", null, :descartar, null));
         }
         WatchUi.pushView(m, new MenuDelegate(treino), WatchUi.SLIDE_UP);
@@ -96,11 +102,31 @@ class MenuDelegate extends WatchUi.Menu2InputDelegate {
             WatchUi.requestUpdate();
             return;
         }
+        if (id == :descartar) {
+            // troca o menu pela confirmação: um toque sem querer não apaga o treino
+            WatchUi.switchToView(new WatchUi.Confirmation("Descartar treino?"),
+                new ConfirmaDescarte(treino), WatchUi.SLIDE_LEFT);
+            return;
+        }
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         if (id == :salvar) {
             treino.salvar();
-        } else if (id == :descartar) {
+        }
+    }
+}
+
+class ConfirmaDescarte extends WatchUi.ConfirmationDelegate {
+    hidden var treino;
+
+    function initialize(t) {
+        ConfirmationDelegate.initialize();
+        treino = t;
+    }
+
+    function onResponse(r) {
+        if (r == WatchUi.CONFIRM_YES) {
             treino.descartar();
         }
+        return true;
     }
 }

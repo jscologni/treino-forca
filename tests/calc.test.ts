@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { anilhas, calorias, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
+import { anilhas, calorias, fcEntre, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
 
 const P: Perfil = { peso: 80, idade: 30, sexo: 'M', descanso: 90 }
 const t0 = Date.UTC(2026, 11, 1, 18)
@@ -8,6 +8,12 @@ const t0 = Date.UTC(2026, 11, 1, 18)
 assert.equal(rm1(100, 1), 100)
 assert.equal(Math.round(rm1(100, 10)), 133)
 assert.equal(rm1(100, 20), 0)
+assert.equal(Math.round(rm1(100, 15)), 150) // faixas de 15 reps (leg press, extensora) entram no gráfico
+
+// FC: intervalo antes de o relógio conectar não pega leituras de depois
+const fcT = { t0: 1_000_000, bpm: [100, 110, 120, 130, 140] }
+assert.deepEqual(fcEntre(fcT, 900_000, 980_000), [])
+assert.deepEqual(fcEntre(fcT, 1_000_000, 1_005_000), [100, 110])
 
 // dupla progressão
 const bateu = [{ kg: 40, reps: 12, feita: 1 }, { kg: 40, reps: 12, feita: 2 }, { kg: 40, reps: 12, feita: 3 }]

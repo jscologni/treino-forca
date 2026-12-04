@@ -1,7 +1,7 @@
 // Estado do app, guardado no próprio celular (localStorage). Sem servidor, sem login.
 import { useSyncExternalStore } from 'react'
 import { EXERCICIOS, type Exercicio } from './exercicios.ts'
-import { FC_PASSO, fechar, sugerir, ultimaVez, type Item, type Perfil, type Serie, type Sessao } from './calc.ts'
+import { FC_PASSO, fechar, sugerir, ultimaVez, type FC, type Item, type Perfil, type Serie, type Sessao } from './calc.ts'
 
 export type ItemRotina = { ex: string; series: number; repMin: number; repMax: number; descanso: number }
 export type Rotina = { id: string; nome: string; itens: ItemRotina[] }
@@ -40,6 +40,18 @@ export function mudar(f: (e: Estado) => Estado) {
   ouvintes.forEach((o) => o())
 }
 export const ler = () => estado
+
+// FC do treino em andamento: chega a cada 5 s, então fica numa chave pequena à parte
+// (gravar o estado inteiro, com todo o histórico, a cada 5 s pesa e redesenha o app todo).
+const CHAVE_FC = CHAVE + '-fc'
+let fcViva: { id: string; fc: FC } | null = (() => { try { return JSON.parse(localStorage.getItem(CHAVE_FC) ?? 'null') } catch { return null } })()
+/** FC gravada no treino em andamento. */
+export function fcAtual(): FC | null {
+  const s = estado.atual
+  if (!s) return null
+  return fcViva?.id === s.id ? fcViva.fc : s.fc
+}
+function limparFC() { fcViva = null; try { localStorage.removeItem(CHAVE_FC) } catch { /* nada */ } }
 export const useEstado = () => useSyncExternalStore((o) => (ouvintes.add(o), () => ouvintes.delete(o)), ler)
 
 export const todosExercicios = (e: Estado) => [...EXERCICIOS, ...e.meus]
@@ -61,13 +73,14 @@ export const acoes = {
   comecar(r: Rotina | null) {
     mudar((e) => ({
       ...e,
-      atual: { id: Date.now().toString(36), nome: r?.nome ?? 'Treino livre', inicio: Date.now(), itens: r ? r.itens.map((x) => montarItem(e, x)) : [], fc: null },
+      atual: { id: Date.now().toString(36), nome: r?.nome ?? 'Treino livre', rotinaId: r?.id, inicio: Date.now(), itens: r ? r.itens.map((x) => montarItem(e, x)) : [], fc: null },
     }))
+    limparFC()
   },
   serie(i: number, j: number, p: Partial<Serie>) {
     trocaItem(i, (x) => ({ ...x, series: x.series.map((s, k) => (k === j ? { ...s, ...p } : s)) }))
   },
-  /** Marca/desmarca a série. Ao marcar, as próximas séries vazias herdam carga e reps. */
+  /** Marca/desmarca a série. Ao marcar, as próximas séries ainda sem carga herdam a carga (as reps sugeridas ficam). */
   marcar(i: number, j: number) {
     trocaItem(i, (x) => {
       const s = x.series[j]
@@ -78,7 +91,7 @@ export const acoes = {
   maisSerie(i: number) {
     trocaItem(i, (x) => { const u = x.series.at(-1); return { ...x, series: [...x.series, { kg: u?.kg ?? 0, reps: u?.reps ?? x.repMin }] } })
   },
-  mudarItem(i: number, p: Partial<Pick<Item, "descanso" | "repMin" | "repMax">>) { trocaItem(i, (x) => ({ ...x, ...p })) },
+  mudarItem(i: number, p: Partial<Pick<Item, "descanso" | "repMin" | "repMax">>) { trocaItem(i, (x) => faixaReps<Item>({ ...x, ...p }, p)) },
   tirarSerie(i: number, j: number) { trocaItem(i, (x) => ({ ...x, series: x.series.filter((_, k) => k !== j) })) },
   aquecimento(i: number) { trocaItem(i, (x) => ({ ...x, series: [{ kg: Math.round((x.series[0]?.kg ?? 0) * 0.5 / 2.5) * 2.5, reps: 10, aquec: true }, ...x.series] })) },
   addExercicio(ex: string) {
@@ -100,25 +113,28 @@ export const acoes = {
     })
   },
   fc(bpm: number, agora = Date.now()) {
-    comAtual((s) => {
-      const fc = s.fc ?? { t0: agora, bpm: [] }
-      const idx = Math.floor((agora - fc.t0) / FC_PASSO)
-      const b = [...fc.bpm]
-      while (b.length < idx) b.push(0)
-      b[idx] = bpm
-      return { ...s, fc: { ...fc, bpm: b } }
-    })
+    const s = estado.atual
+    if (!s) return
+    const fc = fcAtual() ?? { t0: agora, bpm: [] }
+    const idx = Math.floor((agora - fc.t0) / FC_PASSO)
+    if (idx < 0) return // relógio do celular voltou no tempo
+    const b = [...fc.bpm]
+    while (b.length < idx) b.push(0)
+    b[idx] = bpm
+    fcViva = { id: s.id, fc: { ...fc, bpm: b } }
+    try { localStorage.setItem(CHAVE_FC, JSON.stringify(fcViva)) } catch { /* sem espaço: segue só na memória */ }
   },
   terminar(): Sessao | null {
     const e = ler()
     if (!e.atual) return null
-    const s = fechar(e.atual, e.perfil)
+    const s = fechar({ ...e.atual, fc: fcAtual() }, e.perfil)
     mudar((x) => ({ ...x, atual: null, sessoes: s.itens.length ? [...x.sessoes, s] : x.sessoes }))
+    limparFC()
     return s.itens.length ? s : null
   },
   /** Anotação fixa do exercício (ex.: "banco no furo 4"). Vale para todos os treinos. */
   nota(ex: string, txt: string) { mudar((e) => ({ ...e, notas: { ...e.notas, [ex]: txt.trim() } })) },
-  descartar() { mudar((e) => ({ ...e, atual: null })) },
+  descartar() { mudar((e) => ({ ...e, atual: null })); limparFC() },
   apagarSessao(id: string) { mudar((e) => ({ ...e, sessoes: e.sessoes.filter((s) => s.id !== id) })) },
   /** Salva o treino em andamento como rotina nova. */
   virarRotina(nome: string) {
@@ -133,10 +149,18 @@ export function exportar() {
   const blob = new Blob([JSON.stringify(ler())], { type: 'application/json' })
   baixar(blob, `treino-backup-${new Date().toISOString().slice(0, 10)}.json`)
 }
+/** Mantém repMin ≤ repMax: o campo que acabou de mudar manda, o outro acompanha. */
+export function faixaReps<T extends { repMin: number; repMax: number }>(x: T, mudou: Partial<T>): T {
+  if (x.repMin <= x.repMax) return x
+  return 'repMin' in mudou ? { ...x, repMax: x.repMin } : { ...x, repMin: x.repMax }
+}
+
 export function importar(texto: string) {
   const s = JSON.parse(texto)
-  if (s?.v !== 1 || !Array.isArray(s.sessoes)) throw new Error('Arquivo não é um backup deste app')
-  mudar(() => ({ ...INICIAL, ...s }))
+  const ok = s?.v === 1 && Array.isArray(s.sessoes) && Array.isArray(s.rotinas) && s.perfil && typeof s.perfil.peso === 'number' && typeof s.perfil.idade === 'number'
+  if (!ok) throw new Error('Arquivo não é um backup deste app')
+  mudar(() => ({ ...INICIAL, ...s, perfil: { ...INICIAL.perfil, ...s.perfil } }))
+  limparFC()
 }
 export function baixar(blob: Blob, nome: string) {
   const a = document.createElement('a')

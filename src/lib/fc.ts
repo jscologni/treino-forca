@@ -7,6 +7,7 @@ type Estado = { status: 'desligado' | 'conectando' | 'ligado' | 'caiu'; bpm: num
 let st: Estado = { status: 'desligado', bpm: null, nome: '' }
 let ultimaLeitura = 0
 let aparelho: any = null
+let velho: ReturnType<typeof setTimeout> | undefined
 const ouvintes = new Set<() => void>()
 const set = (p: Partial<Estado>) => { st = { ...st, ...p }; ouvintes.forEach((o) => o()) }
 
@@ -22,7 +23,9 @@ export function lerPacote(v: DataView) {
 
 export async function conectar() {
   const nav = navigator as any
-  aparelho = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
+  const novo = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
+  if (aparelho) desconectar() // trocou de aparelho: larga o anterior
+  aparelho = novo
   aparelho.addEventListener('gattserverdisconnected', religar)
   set({ nome: aparelho.name ?? 'Relógio' })
   await ligar()
@@ -34,7 +37,12 @@ async function ligar() {
   const ch = await (await gatt.getPrimaryService('heart_rate')).getCharacteristic('heart_rate_measurement')
   ch.addEventListener('characteristicvaluechanged', (e: any) => {
     const bpm = lerPacote(e.target.value)
-    if (bpm > 0) { ultimaLeitura = Date.now(); set({ bpm, status: 'ligado' }) }
+    if (bpm <= 0) return
+    ultimaLeitura = Date.now()
+    set({ bpm, status: 'ligado' })
+    // sem pacote novo por 5 s: some o número (em vez de ficar congelado)
+    clearTimeout(velho)
+    velho = setTimeout(() => set({ bpm: null }), 5000)
   })
   await ch.startNotifications()
   set({ status: 'ligado' })
@@ -52,6 +60,8 @@ async function religar() {
 export function desconectar() {
   const a = aparelho
   aparelho = null
+  a?.removeEventListener?.('gattserverdisconnected', religar)
   a?.gatt?.disconnect()
+  clearTimeout(velho)
   set({ status: 'desligado', bpm: null })
 }

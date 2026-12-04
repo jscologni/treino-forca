@@ -1,3 +1,3 @@
 project.manifest = manifest.xml
-# código simples e sem tipos em tudo: verificação de tipos desligada
-project.typecheck = 0
+# verificação de tipos gradual: pega erro de nome/método na compilação sem exigir tipo em tudo
+project.typecheck = 1

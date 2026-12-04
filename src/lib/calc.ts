@@ -3,13 +3,14 @@
 export type Serie = { kg: number; reps: number; feita?: number; aquec?: boolean; ini?: number; fcMed?: number; fcMax?: number }
 export type Item = { ex: string; repMin: number; repMax: number; descanso: number; series: Serie[] }
 export type FC = { t0: number; bpm: number[] } // uma leitura a cada FC_PASSO ms; 0 = sem leitura
-export type Sessao = { id: string; nome: string; inicio: number; fim?: number; itens: Item[]; fc: FC | null; kcal?: number; fcMed?: number; fcMax?: number }
+export type Sessao = { id: string; nome: string; rotinaId?: string; inicio: number; fim?: number; itens: Item[]; fc: FC | null; kcal?: number; fcMed?: number; fcMax?: number }
 export type Perfil = { peso: number; idade: number; sexo: 'M' | 'F'; descanso: number }
 
 export const FC_PASSO = 5000
 
-/** 1RM estimado (Epley). Acima de 12 reps a estimativa fica ruim, então não conta. */
-export const rm1 = (kg: number, reps: number) => (reps < 1 || reps > 12 || kg <= 0 ? 0 : reps === 1 ? kg : kg * (1 + reps / 30))
+/** 1RM estimado (Epley). Acima de 15 reps a estimativa fica ruim, então não conta. */
+export const RM1_MAX = 15
+export const rm1 = (kg: number, reps: number) => (reps < 1 || reps > RM1_MAX || kg <= 0 ? 0 : reps === 1 ? kg : kg * (1 + reps / 30))
 
 export const validas = (it: Item) => it.series.filter((s) => s.feita && !s.aquec)
 export const volume = (it: Item) => validas(it).reduce((t, s) => t + s.kg * s.reps, 0)
@@ -57,6 +58,7 @@ export function iniciosDasSeries(s: Sessao): Map<Serie, number> {
 export function fcEntre(fc: FC | null, de: number, ate: number): number[] {
   if (!fc) return []
   const a = Math.max(0, Math.floor((de - fc.t0) / FC_PASSO)), b = Math.min(fc.bpm.length - 1, Math.ceil((ate - fc.t0) / FC_PASSO))
+  if (b < a) return [] // intervalo todo antes (ou depois) da FC conectar
   return fc.bpm.slice(a, b + 1).filter((x) => x > 0)
 }
 const media = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : undefined)

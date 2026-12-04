@@ -23,17 +23,20 @@ export function Sheet({ aberto, fechar, titulo, children }: { aberto: boolean; f
 
 const num = (s: string) => Number(s.replace(',', '.'))
 
-/** Campo numérico com − e +. Aceita vírgula. */
+const fmt = (n: number) => String(n).replace('.', ',')
+
+/** Campo numérico com − e +. Aceita vírgula. Enquanto digita, campo vazio não vira 0. */
 export function Num({ valor, mudar: setar, passo, min = 0, rotulo, largo }: { valor: number; mudar: (n: number) => void; passo: number; min?: number; rotulo: string; largo?: boolean }) {
-  const [txt, setTxt] = useState(String(valor).replace('.', ','))
-  useEffect(() => { if (num(txt) !== valor) setTxt(String(valor).replace('.', ',')) }, [valor]) // eslint-disable-line
+  const [txt, setTxt] = useState(fmt(valor))
+  useEffect(() => { if (txt.trim() === '' || num(txt) !== valor) setTxt(fmt(valor)) }, [valor]) // eslint-disable-line
   const vai = (n: number) => setar(Math.max(min, Math.round(n * 100) / 100))
   return (
     <div className={'num' + (largo ? ' largo' : '')}>
       <button type="button" aria-label={`Menos ${rotulo}`} onClick={() => vai(valor - passo)}><Minus size={16} /></button>
       <input
         aria-label={rotulo} inputMode="decimal" value={txt} onFocus={(e) => e.target.select()}
-        onChange={(e) => { setTxt(e.target.value); const n = num(e.target.value); if (Number.isFinite(n)) vai(n) }}
+        onChange={(e) => { setTxt(e.target.value); const n = num(e.target.value); if (e.target.value.trim() !== '' && Number.isFinite(n) && n >= min) vai(n) }}
+        onBlur={() => setTxt(fmt(valor))}
       />
       <button type="button" aria-label={`Mais ${rotulo}`} onClick={() => vai(valor + passo)}><Plus size={16} /></button>
     </div>
@@ -51,7 +54,7 @@ export function EscolherExercicio({ escolher }: { escolher: (id: string) => void
   const lista = todosExercicios(e).filter((x) => (!g || x.grupo === g) && tira(x.nome).includes(tira(q)))
   return (
     <div className="escolher">
-      <label className="busca"><Search size={18} /><input autoFocus placeholder="Buscar exercício" value={q} onChange={(x) => setQ(x.target.value)} /></label>
+      <label className="busca"><Search size={18} /><input autoFocus={matchMedia('(pointer: fine)').matches} placeholder="Buscar exercício" value={q} onChange={(x) => setQ(x.target.value)} /></label>
       <div className="chips">
         {GRUPOS.map((x) => <button key={x} className={'chip' + (g === x ? ' on' : '')} onClick={() => setG(g === x ? null : x)}>{x}</button>)}
       </div>

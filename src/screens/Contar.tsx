@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, Minus, Plus, RotateCcw, Volume2, VolumeX } from 'lucide-react'
 import { Contador, type Fase } from '../lib/contador.ts'
-import { liberarSom } from '../lib/descanso.ts'
+import { bipar as bipe, liberarSom } from '../lib/descanso.ts'
 
 /**
  * Conta as reps pelo acelerômetro do celular. Pensado para perna: apoie o celular na placa de
@@ -35,8 +35,7 @@ export function Contar({ alvo, usar }: { alvo: number; usar: (reps: number) => v
       if (ev === 'rep') { bipe([880]); if (vozRef.current) falar(String(c.reps)) }
       if (ev === 'fim') { bipe([990, 660]); navigator.vibrate?.([200, 100, 200]) }
     }
-    window.addEventListener('devicemotion', ouvir)
-    ;(window as any).DeviceMotionEvent?.requestPermission?.().catch(() => {}) // iPhone e Chrome novo pedem licença
+    window.addEventListener('devicemotion', ouvir) // a licença do sensor (iPhone) é pedida no toque que abre esta tela
     const t = setTimeout(() => !chegou && setSemSensor(true), 2500)
     return () => { window.removeEventListener('devicemotion', ouvir); clearTimeout(t); speechSynthesis?.cancel() }
   }, [])
@@ -68,17 +67,10 @@ export function Contar({ alvo, usar }: { alvo: number; usar: (reps: number) => v
   )
 }
 
-let ac: AudioContext | null = null
-function bipe(freqs: number[]) {
-  ac ??= new AudioContext()
-  freqs.forEach((f, i) => {
-    const o = ac!.createOscillator(), g = ac!.createGain(), t = ac!.currentTime + i * 0.16
-    o.frequency.value = f
-    g.gain.setValueAtTime(0.3, t)
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12)
-    o.connect(g).connect(ac!.destination)
-    o.start(t); o.stop(t + 0.13)
-  })
+/** Chamar no toque do botão que abre o contador: libera o som e (no iPhone) o sensor. */
+export function prepararContar() {
+  liberarSom()
+  ;(window as any).DeviceMotionEvent?.requestPermission?.().catch(() => {})
 }
 function falar(txt: string) {
   if (!('speechSynthesis' in window)) return

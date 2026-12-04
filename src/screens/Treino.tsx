@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, Flame, MoreVertical, NotebookPen, Plus, Repeat, Smartphone, Timer, Trash2, TrendingUp } from 'lucide-react'
 import { anilhas, calorias, kg, sugerir, ultimaVez, type Sessao } from '../lib/calc.ts'
 import { iniciarDescanso, liberarSom, useTique } from '../lib/descanso.ts'
-import { acoes, exercicio, ler, useEstado } from '../lib/store.ts'
+import { acoes, exercicio, fcAtual, ler, useEstado } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { ChipFC } from './Ajustes.tsx'
-import { Contar } from './Contar.tsx'
+import { Contar, prepararContar } from './Contar.tsx'
 
 export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
   const e = useEstado()
   const s = e.atual!
-  useTique(true, 1000)
   const [menu, setMenu] = useState<number | null>(null)
   const [adicionar, setAdicionar] = useState(false)
   const [trocar, setTrocar] = useState<number | null>(null)
@@ -36,7 +35,7 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
       <header className="treino-topo">
         <div>
           <h1>{s.nome}</h1>
-          <p className="meta"><Timer size={14} /> {relogio(Date.now() - s.inicio)} <Flame size={14} /> {calorias(s, e.perfil)} kcal <Check size={14} /> {feitas}/{total}</p>
+          <p className="meta"><Cronometro s={s} /> <Check size={14} /> {feitas}/{total}</p>
         </div>
         <ChipFC />
       </header>
@@ -80,7 +79,7 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
             </div>
             <div className="dupla">
               <button className="btn fantasma pequeno" onClick={() => acoes.maisSerie(i)}><Plus size={16} /> Série</button>
-              <button className={'btn pequeno ' + (ex.grupo === 'Pernas' || ex.grupo === 'Glúteos' ? 'contar-perna' : 'fantasma')} disabled={!aFazer} onClick={() => setContar(i)}><Smartphone size={16} /> Contar reps</button>
+              <button className={'btn pequeno ' + (ex.grupo === 'Pernas' || ex.grupo === 'Glúteos' ? 'contar-perna' : 'fantasma')} disabled={!aFazer} onClick={() => { prepararContar(); setContar(i) }}><Smartphone size={16} /> Contar reps</button>
             </div>
           </section>
         )
@@ -116,6 +115,12 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
       </Sheet>
     </main>
   )
+}
+
+/** Tempo e kcal do treino: só este pedaço redesenha a cada segundo. */
+function Cronometro({ s }: { s: Sessao }) {
+  useTique(true, 1000)
+  return <><Timer size={14} /> {relogio(Date.now() - s.inicio)} <Flame size={14} /> {calorias({ ...s, fc: fcAtual() }, ler().perfil)} kcal</>
 }
 
 function MenuItem({ i, fechar, trocar }: { i: number; fechar: () => void; trocar: () => void }) {

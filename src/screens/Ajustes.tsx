@@ -8,7 +8,7 @@ import { Num } from '../ui.tsx'
 export function ChipFC() {
   const fc = useFC()
   if (!temBluetooth()) return null
-  if (fc.status === 'ligado' && fc.bpm) return <button className="chip-fc on" onClick={() => confirm(`Desconectar ${fc.nome}?`) && desconectar()}><Heart size={16} fill="currentColor" /> {fc.bpm}</button>
+  if (fc.status === 'ligado') return <button className="chip-fc on" onClick={() => confirm(`Desconectar ${fc.nome}?`) && desconectar()}><Heart size={16} fill="currentColor" /> {fc.bpm ?? '--'}</button>
   if (fc.status === 'conectando' || fc.status === 'caiu') return <span className="chip-fc espera"><Heart size={16} /> {fc.status === 'caiu' ? 'religando…' : '…'}</span>
   return <button className="chip-fc" onClick={() => conectar().catch((e) => e.name !== 'NotFoundError' && alert('Não conectou: ' + e.message))}><Bluetooth size={16} /> FC</button>
 }
@@ -38,8 +38,8 @@ export function Ajustes() {
 
       <h2 className="secao">Você (para calorias)</h2>
       <div className="caixa pilha">
-        <div className="linha-num"><span>Peso (kg)</span><Num rotulo="peso" valor={p.peso} passo={0.5} mudar={(n) => perfil({ peso: n })} /></div>
-        <div className="linha-num"><span>Idade</span><Num rotulo="idade" valor={p.idade} passo={1} mudar={(n) => perfil({ idade: n })} /></div>
+        <div className="linha-num"><span>Peso (kg)</span><Num rotulo="peso" valor={p.peso} passo={0.5} min={30} mudar={(n) => perfil({ peso: n })} /></div>
+        <div className="linha-num"><span>Idade</span><Num rotulo="idade" valor={p.idade} passo={1} min={12} mudar={(n) => perfil({ idade: n })} /></div>
         <div className="linha-num"><span>Sexo</span>
           <div className="chips">{(['M', 'F'] as const).map((x) => <button key={x} className={'chip' + (p.sexo === x ? ' on' : '')} onClick={() => perfil({ sexo: x })}>{x === 'M' ? 'Masculino' : 'Feminino'}</button>)}</div>
         </div>
@@ -51,8 +51,9 @@ export function Ajustes() {
         <ol className="passos">
           <li>No fim do treino (ou em Histórico), toque em <b>Baixar .FIT</b>.</li>
           <li>No computador, abra <b>connect.garmin.com</b> › ícone de nuvem <b>Importar dados</b> e envie o arquivo.</li>
-          <li>Ele entra como <b>Musculação</b> com as séries, reps e cargas certas, a FC e as calorias. Se você também gravou no relógio, apague a atividade do relógio para não contar duas vezes.</li>
+          <li>Ele entra como <b>Musculação</b> com as séries, reps e cargas certas, a FC e as calorias.</li>
         </ol>
+        <p className="nota"><b>Se também gravou no relógio</b> (app Carga ou Musculação do Garmin), escolha uma das duas e apague a outra, senão tempo e calorias contam em dobro. A do <b>relógio</b> entra na carga de treino, no Body Battery e na recuperação — a Garmin não calcula isso para arquivo importado. A do <b>.FIT do celular</b> tem a lista de exercícios, cargas e reps conferidas. Na dúvida, fique com a do relógio e use este app como o registro das cargas.</p>
       </div>
 
       <h2 className="secao">Backup</h2>

@@ -2,7 +2,7 @@
 # Precisa do Connect IQ SDK, instalado pelo SDK Manager da Garmin (developer.garmin.com/connect-iq/sdk).
 #   .\compilar.ps1            -> gera bin\Carga.prg
 #   .\compilar.ps1 -Simular   -> abre no simulador da Garmin
-param([switch]$Simular, [string]$Aparelho = 'fr165')
+param([switch]$Simular, [switch]$SemPasta, [string]$Aparelho = 'fr165')
 
 $cfg = Join-Path $env:APPDATA 'Garmin\ConnectIQ\current-sdk.cfg'
 if (Test-Path $cfg) { $sdk = (Get-Content $cfg -Raw).Trim() }
@@ -29,5 +29,5 @@ if ($Simular) {
     & (Join-Path $sdk 'bin\monkeydo.bat') $saida $Aparelho
 } else {
     Write-Host 'Para instalar: ligue o relógio no USB, abra "Forerunner 165 > Internal Storage > GARMIN > APPS" no Explorer e copie o Carga.prg para lá.'
-    explorer.exe (Join-Path $aqui 'bin')
+    if (-not $SemPasta) { explorer.exe (Join-Path $aqui 'bin') }
 }
