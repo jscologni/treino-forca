@@ -35,7 +35,14 @@ export default defineConfig({
       workbox: {
         navigateFallback: `${BASE}index.html`,
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        // o leitor de prints (~6 MB) não entra no pacote inicial: baixa na 1ª leitura e fica guardado
+        globIgnores: ['ocr/**'],
         runtimeCaching: [
+          {
+            urlPattern: /\/treino-forca\/ocr\//, // literal: a função vai para o service worker, onde BASE não existe
+            handler: 'CacheFirst',
+            options: { cacheName: 'leitor-prints', expiration: { maxEntries: 10 } },
+          },
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/,
             handler: 'CacheFirst',

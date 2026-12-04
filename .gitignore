@@ -3,3 +3,4 @@ dist
 *.local
 watch/developer_key.*
 watch/bin
+public/ocr

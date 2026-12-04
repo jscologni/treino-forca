@@ -1,14 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, ScanText, Sparkles, Trash2, X } from 'lucide-react'
 import { GRUPOS, normalizar, type Grupo } from '../lib/exercicios.ts'
 import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini, type Progresso } from '../lib/importarPrint.ts'
+import { interpretarFicha } from '../lib/fichaTexto.ts'
 import { avisar } from '../lib/janela.ts'
+import { lerTextoDosPrints, type ProgressoOcr } from '../lib/ocr.ts'
 import { acoes, exercicio, faixaReps, todosExercicios, useEstado, type ItemImportado } from '../lib/store.ts'
 import { EscolherExercicio, Num } from '../ui.tsx'
 
 type Print = { arq: File; url: string }
 
-const TEXTO_ETAPA: Record<Progresso['etapa'], (n: number) => string> = {
+type Prog = Progresso | ProgressoOcr
+const TEXTO_ETAPA: Record<Prog['etapa'], (n: number) => string> = {
   preparando: () => 'Preparando as imagens…',
   enviando: () => 'Enviando para o Gemini…',
   pensando: () => 'O Gemini está lendo a ficha…',
@@ -16,6 +19,8 @@ const TEXTO_ETAPA: Record<Progresso['etapa'], (n: number) => string> = {
   'de-novo': () => 'O Gemini travou calado. Tentando de novo de um jeito mais simples…',
   'outro-modelo': () => 'Esse modelo do Gemini não atendeu. Tentando outro…',
   'sobrecarga': () => 'O Gemini está sobrecarregado. Esperando um pouco para tentar de novo…',
+  'baixando-leitor': () => 'Preparando o leitor do celular (na 1ª vez baixa uns 6 MB)…',
+  'lendo-celular': (n) => `Lendo os prints no celular… ${n}%`,
 }
 
 /** Lê a ficha a partir de prints do app da academia (Gemini) e deixa revisar antes de salvar. */
@@ -34,7 +39,9 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
   const urls = useRef<string[]>([])
   const parar = useRef<AbortController | null>(null)
   const [segundos, setSegundos] = useState(0)
-  const [prog, setProg] = useState<Progresso>({ etapa: 'preparando', exercicios: 0 })
+  const [prog, setProg] = useState<Prog>({ etapa: 'preparando', exercicios: 0 })
+  /** Lido no celular (sem IA): por quê, para avisar na revisão. null = foi o Gemini. */
+  const [local, setLocal] = useState<string | null>(null)
 
   useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); parar.current?.abort() }, [])
   useEffect(() => {
@@ -51,15 +58,38 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
     setErro('')
   }
 
-  const ler = async () => {
+  /** Gemini primeiro (lê melhor); se ele falhar, ou sem chave, ou se pedir, lê no próprio celular. */
+  const ler = async (soCelular = false) => {
     setLendo(true); setErro(''); setProg({ etapa: 'preparando', exercicios: 0 })
     const ctl = new AbortController()
     parar.current = ctl
+    const progresso = (p: Prog) => { if (parar.current === ctl) setProg(p) }
+    const arquivos = prints.map((p) => p.arq)
+    const lista = todosExercicios(e)
+    let falhaGemini = ''
     try {
-      const r = await lerTreinoDosPrints(prints.map((p) => p.arq), chave, todosExercicios(e), e.perfil.descanso, { cancelar: ctl.signal, progresso: (p) => { if (parar.current === ctl) setProg(p) } })
-      if (!ctl.signal.aborted) { setNome(r.nome); setItens(r.itens) }
+      if (chave && !soCelular) {
+        try {
+          const r = await lerTreinoDosPrints(arquivos, chave, lista, e.perfil.descanso, { cancelar: ctl.signal, progresso })
+          if (!ctl.signal.aborted) { setNome(r.nome); setItens(r.itens); setLocal(null) }
+          return
+        } catch (x) {
+          if (ctl.signal.aborted) return
+          falhaGemini = x instanceof ErroImportacao ? x.message : 'O Gemini falhou.'
+        }
+      }
+      const texto = await lerTextoDosPrints(arquivos, { cancelar: ctl.signal, progresso })
+      if (ctl.signal.aborted) return
+      const r = interpretarFicha(texto, lista, e.perfil.descanso)
+      if (!r.itens.length) {
+        setErro(`${falhaGemini ? falhaGemini + ' ' : ''}Tentei ler no celular, mas não achei exercícios nesses prints. Confira se a lista aparece inteira e nítida (sem janela por cima).`)
+        return
+      }
+      setNome(r.nome); setItens(r.itens)
+      setLocal(falhaGemini ? 'O Gemini não respondeu, então li os prints no celular.' : chave ? 'Li os prints no celular, sem o Gemini.' : 'Li os prints no celular (sem chave do Gemini).')
     } catch (x) {
-      if (!(x instanceof ErroImportacao && ctl.signal.aborted)) setErro(x instanceof ErroImportacao ? x.message : 'Algo deu errado ao ler os prints. Tente de novo.')
+      if (ctl.signal.aborted) return
+      setErro(`${falhaGemini ? falhaGemini + ' ' : ''}A leitura no celular também falhou (${(x as Error).message || 'erro desconhecido'}). Confira a internet na 1ª vez, para baixar o leitor.`)
     } finally { if (parar.current === ctl) { parar.current = null; setLendo(false) } }
   }
 
@@ -89,6 +119,7 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
           </select>
         </label>
         {destino !== 'nova' && <p className="nota">Os exercícios dessa rotina serão trocados pelos da ficha. O histórico continua.</p>}
+        {local && <p className="nota aviso-local"><ScanText size={16} /> {local} A leitura local erra mais que a IA: confira nomes, séries e reps.</p>}
         <p className="nota">{itens.length} exercícios lidos{novos ? ` · ${novos} novo(s) serão criados` : ''}. Confira e corrija o que precisar.</p>
         {itens.map((x, i) => {
           const ex = x.exId ? exercicio(e, x.exId) : null
@@ -142,10 +173,10 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
   // ---------- passo 1: prints ----------
   return (
     <div className="pilha">
-      <p className="nota">Tire print da ficha no app da academia (pode ser mais de um, na ordem) e escolha aqui. A IA do Google lê os exercícios, séries, reps e descanso; você confere antes de salvar.</p>
+      <p className="nota">Tire print da ficha no app da academia (pode ser mais de um, na ordem) e escolha aqui. A IA do Google lê os exercícios, séries, reps e descanso; se ela falhar, o próprio celular lê. Você confere antes de salvar.</p>
       {!chave && (
         <div className="caixa pilha">
-          <p><KeyRound size={16} /> Falta a chave gratuita do Gemini. Gere em <b>aistudio.google.com</b> › <b>Get API key</b> e cole aqui (ou em Ajustes).</p>
+          <p><KeyRound size={16} /> Sem a chave do Gemini, o celular lê sozinho (erra um pouco mais). Para usar a IA, gere a chave grátis em <b>aistudio.google.com</b> › <b>Get API key</b> e cole aqui (ou em Ajustes).</p>
           <input className="campo-texto" type="password" autoComplete="off" placeholder="Chave da API do Gemini" value={chaveNova} onChange={(x) => setChaveNova(x.target.value)} />
           <button className="btn fantasma pequeno" disabled={!chaveNova.trim()} onClick={() => { salvarChaveGemini(chaveNova); setChave(lerChaveGemini()); setChaveNova('') }}>Salvar chave</button>
         </div>
@@ -162,17 +193,18 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
       )}
       <input ref={arq} type="file" accept="image/*" multiple hidden onChange={(x) => { juntar(x.target.files); x.target.value = '' }} />
       <button className="btn fantasma" disabled={lendo} onClick={() => arq.current?.click()}><ImagePlus size={18} /> {prints.length ? 'Adicionar mais prints' : 'Escolher prints'}</button>
-      <button className="btn" disabled={!prints.length || !chave || lendo} onClick={ler}>
+      <button className="btn" disabled={!prints.length || lendo} onClick={() => ler()}>
         {lendo ? <><LoaderCircle size={18} className="gira" /> Lendo os prints… {segundos} s</> : <><Sparkles size={18} /> Ler treino dos prints</>}
       </button>
       {lendo && (
         <>
-          <p className="nota etapa" role="status">{TEXTO_ETAPA[prog.etapa](prog.exercicios)}<br /><small>Costuma levar de 10 a 40 s. Deixe esta tela aberta; se o Gemini travar, eu percebo e tento de novo.</small></p>
+          <p className="nota etapa" role="status">{TEXTO_ETAPA[prog.etapa](prog.exercicios)}<br /><small>Costuma levar de 10 a 40 s. Deixe esta tela aberta; se o Gemini falhar, o celular lê sozinho.</small></p>
           <button className="btn fantasma pequeno" onClick={() => { parar.current?.abort(); parar.current = null; setLendo(false) }}><X size={16} /> Cancelar leitura</button>
         </>
       )}
+      {chave && !lendo && prints.length > 0 && <button className="btn fantasma pequeno" onClick={() => ler(true)}><ScanText size={16} /> Ler só no celular (sem Gemini)</button>}
       {erro && <p className="erro" role="alert">{erro}</p>}
-      <p className="nota">Os prints vão para o Google (Gemini) só para ler a ficha. A chave fica só neste celular e não entra no backup.</p>
+      <p className="nota">Com a IA, os prints vão para o Google (Gemini) só para ler a ficha; a chave fica só neste celular e não entra no backup. Lendo no celular, nada sai do aparelho.</p>
     </div>
   )
 }
