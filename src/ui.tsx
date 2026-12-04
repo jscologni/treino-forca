@@ -1,7 +1,72 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Minus, Plus, Search, X } from 'lucide-react'
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { CircleAlert, CircleCheck, Info, Minus, Plus, Search, TriangleAlert, X } from 'lucide-react'
 import { EQUIPS, GRUPOS, normalizar, novoExercicio, type Equip, type Grupo } from './lib/exercicios.ts'
+import { janelaAtual, ouvirJanelas, type Tom } from './lib/janela.ts'
 import { mudar, todosExercicios, useEstado } from './lib/store.ts'
+
+const ICONE_TOM: Record<Tom, typeof Info> = { ok: CircleCheck, erro: CircleAlert, perigo: TriangleAlert, info: Info }
+
+/** Mostra os avisos/confirmações do app (src/lib/janela.ts). Fica uma vez só no App. */
+export function Janelas() {
+  const p = useSyncExternalStore(ouvirJanelas, janelaAtual)
+  const ref = useRef<HTMLDialogElement>(null)
+  const campo = useRef<HTMLInputElement>(null)
+  const [txt, setTxt] = useState('')
+  const [erro, setErro] = useState('')
+
+  useEffect(() => {
+    const d = ref.current!
+    if (!p) { if (d.open) d.close(); return }
+    setTxt(p.tipo === 'texto' ? p.valor : ''); setErro('')
+    if (!d.open) d.showModal()
+    // foca o campo (texto) ou o botão principal, para o Enter/teclado já funcionarem
+    requestAnimationFrame(() => (p.tipo === 'texto' ? campo.current?.select() : d.querySelector<HTMLButtonElement>('button[type=submit]')?.focus()))
+  }, [p])
+
+  const cancelar = () => {
+    if (!p) return
+    if (p.tipo === 'confirmar') p.responder(false)
+    else if (p.tipo === 'texto') p.responder(null)
+    else p.responder()
+  }
+  const ok = () => {
+    if (!p) return
+    if (p.tipo === 'texto') {
+      const e = p.validar?.(txt)
+      if (e) { setErro(e); return }
+      p.responder(txt)
+    } else if (p.tipo === 'confirmar') p.responder(true)
+    else p.responder()
+  }
+
+  const tom = p?.tom ?? (p?.tipo === 'confirmar' ? 'perigo' : 'info')
+  const Icone = ICONE_TOM[tom]
+  const titulo = p?.titulo ?? (p?.tipo === 'confirmar' ? 'Confirmar' : p?.tipo === 'texto' ? '' : tom === 'ok' ? 'Pronto' : tom === 'erro' ? 'Ops' : 'Aviso')
+  return (
+    <dialog ref={ref} className={'janela tom-' + tom} aria-labelledby="janela-titulo" aria-describedby="janela-msg"
+      onCancel={(e) => { e.preventDefault(); cancelar() }} onClick={(e) => e.target === ref.current && cancelar()}>
+      {p && (
+        <form key={chaveDe(p)} noValidate onSubmit={(e) => { e.preventDefault(); ok() }}>
+          {titulo && <h2 id="janela-titulo"><Icone size={24} aria-hidden /> {titulo}</h2>}
+          <p id="janela-msg" className="janela-msg">{p.msg}</p>
+          {p.tipo === 'texto' && (
+            <input ref={campo} className="campo-texto" type={p.tipoCampo ?? 'text'} value={txt} placeholder={p.dica} autoComplete="off"
+              aria-label={p.titulo ?? p.msg} onChange={(e) => { setTxt(e.target.value); setErro('') }} />
+          )}
+          {erro && <p className="erro" role="alert">{erro}</p>}
+          <div className="janela-botoes">
+            {p.tipo !== 'aviso' && <button type="button" className="btn fantasma" onClick={cancelar}>{p.cancelar ?? 'Cancelar'}</button>}
+            <button type="submit" className={'btn' + (p.tipo === 'confirmar' && tom === 'perigo' ? ' cheio-perigo' : '')}>{p.ok ?? 'OK'}</button>
+          </div>
+        </form>
+      )}
+    </dialog>
+  )
+}
+// chave estável por pedido (zera o estado do formulário a cada janela nova)
+const ids = new WeakMap<object, number>()
+let seq = 0
+const chaveDe = (p: object) => { if (!ids.has(p)) ids.set(p, ++seq); return ids.get(p)! }
 
 /** Folha que sobe de baixo (usa <dialog> nativo: Voltar do Android e Esc fecham). */
 export function Sheet({ aberto, fechar, titulo, children }: { aberto: boolean; fechar: () => void; titulo: string; children: ReactNode }) {

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, Check, CirclePlay, Flame, MoreVertical, NotebookPen, Plus, Repeat, Smartphone, Timer, Trash2, TrendingUp } from 'lucide-react'
 import { anilhas, calorias, kg, sugerir, ultimaVez, type Sessao } from '../lib/calc.ts'
 import { iniciarDescanso, liberarSom, useTique } from '../lib/descanso.ts'
+import { avisar, confirmar, perguntar } from '../lib/janela.ts'
 import { acoes, exercicio, fcAtual, ler, urlVideo, useEstado } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { ChipFC } from './Ajustes.tsx'
@@ -70,7 +71,7 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
               <div className="serie cab"><span>#</span><span>kg</span><span>reps</span><span /></div>
               {it.series.map((x, j) => (
                 <div key={j} className={'serie' + (x.feita ? ' feita' : '') + (x.aquec ? ' aquec' : '') + (prox?.i === i && prox.j === j ? ' proxima' : '')}>
-                  <button className="n" aria-label="Apagar série" onClick={() => !x.feita && confirm('Apagar esta série?') && acoes.tirarSerie(i, j)}>{x.aquec ? 'A' : it.series.slice(0, j + 1).filter((y) => !y.aquec).length}</button>
+                  <button className="n" aria-label="Apagar série" onClick={async () => { if (!x.feita && await confirmar('Tirar esta série do exercício?', { titulo: 'Apagar série?', ok: 'Apagar' })) acoes.tirarSerie(i, j) }}>{x.aquec ? 'A' : it.series.slice(0, j + 1).filter((y) => !y.aquec).length}</button>
                   <Num rotulo="carga" largo valor={x.kg} passo={ex.passo} mudar={(n) => acoes.serie(i, j, { kg: n })} />
                   <Num rotulo="repetições" valor={x.reps} passo={1} mudar={(n) => acoes.serie(i, j, { reps: Math.round(n) })} />
                   <button
@@ -111,9 +112,9 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
           {feitas < total && <p>{total - feitas} série(s) sem ✓ não entram no histórico.</p>}
           <button className="btn" onClick={() => { setFim(false); terminou(acoes.terminar()) }}>Salvar treino</button>
           {!e.rotinas.some((r) => r.nome === s.nome) && s.itens.length > 0 && (
-            <button className="btn fantasma" onClick={() => { const n = prompt('Nome da rotina', s.nome); if (n) { acoes.virarRotina(n); alert('Rotina salva.') } }}><Repeat size={18} /> Salvar também como rotina</button>
+            <button className="btn fantasma" onClick={async () => { const n = await perguntar('Com que nome a rotina fica salva?', s.nome, { titulo: 'Salvar como rotina', ok: 'Salvar', validar: (v) => (v.trim() ? null : 'Dê um nome à rotina.') }); if (n) { acoes.virarRotina(n.trim()); avisar(`A rotina “${n.trim()}” aparece em Treinar.`, { tom: 'ok', titulo: 'Rotina salva' }) } }}><Repeat size={18} /> Salvar também como rotina</button>
           )}
-          <button className="btn perigo" onClick={() => confirm('Descartar este treino? Nada será salvo.') && (setFim(false), acoes.descartar(), terminou(null))}><Trash2 size={18} /> Descartar</button>
+          <button className="btn perigo" onClick={async () => { if (await confirmar('Nada deste treino será salvo.', { titulo: 'Descartar treino?', ok: 'Descartar' })) { setFim(false); acoes.descartar(); terminou(null) } }}><Trash2 size={18} /> Descartar</button>
         </div>
       </Sheet>
     </main>
@@ -134,19 +135,20 @@ function MenuItem({ i, fechar, trocar }: { i: number; fechar: () => void; trocar
       <div className="linha-num"><span>Reps mín.</span><Num rotulo="reps mínimas" valor={it.repMin} passo={1} min={1} mudar={(n) => acoes.mudarItem(i, { repMin: n })} /></div>
       <div className="linha-num"><span>Reps máx.</span><Num rotulo="reps máximas" valor={it.repMax} passo={1} min={1} mudar={(n) => acoes.mudarItem(i, { repMax: n })} /></div>
       <button className="btn fantasma" onClick={() => { acoes.aquecimento(i); fechar() }}><Flame size={18} /> Série de aquecimento</button>
-      <button className="btn fantasma" onClick={() => { const n = prompt('Anotação deste exercício (ex.: banco no furo 4, pegada aberta)', ler().notas?.[it.ex] ?? ''); if (n !== null) acoes.nota(it.ex, n) }}><NotebookPen size={18} /> Anotação</button>
-      <button className="btn fantasma" onClick={() => {
-        const n = prompt('Link do vídeo de execução (YouTube). Deixe vazio para voltar à busca automática.', ler().videos?.[it.ex] ?? '')
-        if (n === null) return
-        if (n.trim() && !/^https?:\/\//i.test(n.trim())) { alert('Cole um link que comece com https://'); return }
-        acoes.video(it.ex, n)
+      <button className="btn fantasma" onClick={async () => { const n = await perguntar('Aparece no card sempre que fizer este exercício.', ler().notas?.[it.ex] ?? '', { titulo: 'Anotação', dica: 'ex.: banco no furo 4, pegada aberta', ok: 'Salvar' }); if (n !== null) acoes.nota(it.ex, n) }}><NotebookPen size={18} /> Anotação</button>
+      <button className="btn fantasma" onClick={async () => {
+        const n = await perguntar('Cole o link do vídeo de execução. Deixe vazio para voltar à busca automática no YouTube.', ler().videos?.[it.ex] ?? '', {
+          titulo: 'Link de vídeo', dica: 'https://youtu.be/…', tipoCampo: 'url', ok: 'Salvar',
+          validar: (v) => (!v.trim() || /^https?:\/\//i.test(v.trim()) ? null : 'Cole um link que comece com https://'),
+        })
+        if (n !== null) acoes.video(it.ex, n)
       }}><CirclePlay size={18} /> Link de vídeo (YouTube)</button>
       <button className="btn fantasma" onClick={trocar}><Repeat size={18} /> Trocar exercício</button>
       <div className="dupla">
         <button className="btn fantasma" onClick={() => { acoes.mover(i, -1); fechar() }}><ArrowUp size={18} /> Subir</button>
         <button className="btn fantasma" onClick={() => { acoes.mover(i, 1); fechar() }}><ArrowDown size={18} /> Descer</button>
       </div>
-      <button className="btn perigo" onClick={() => { if (confirm('Tirar este exercício do treino?')) { acoes.tirarExercicio(i); fechar() } }}><Trash2 size={18} /> Tirar do treino</button>
+      <button className="btn perigo" onClick={async () => { if (await confirmar('As séries dele neste treino somem.', { titulo: 'Tirar do treino?', ok: 'Tirar' })) { acoes.tirarExercicio(i); fechar() } }}><Trash2 size={18} /> Tirar do treino</button>
     </div>
   )
 }

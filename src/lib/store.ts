@@ -1,5 +1,6 @@
 // Estado do app, guardado no próprio celular (localStorage). Sem servidor, sem login.
 import { useSyncExternalStore } from 'react'
+import { avisar } from './janela.ts'
 import { EXERCICIOS, novoExercicio, type Equip, type Exercicio, type Grupo } from './exercicios.ts'
 import { FC_PASSO, fechar, sugerir, ultimaVez, type FC, type Item, type Perfil, type Serie, type Sessao } from './calc.ts'
 
@@ -35,9 +36,12 @@ function carregar(): Estado {
   return INICIAL
 }
 
+let avisouCheio = false
 export function mudar(f: (e: Estado) => Estado) {
   estado = f(estado)
-  try { localStorage.setItem(CHAVE, JSON.stringify(estado)) } catch { alert('Não deu para salvar: memória do navegador cheia. Exporte um backup em Ajustes.') }
+  try { localStorage.setItem(CHAVE, JSON.stringify(estado)); avisouCheio = false } catch {
+    if (!avisouCheio) { avisouCheio = true; avisar('A memória do navegador está cheia. Exporte um backup em Ajustes e apague treinos antigos.', { titulo: 'Não deu para salvar', tom: 'erro' }) }
+  }
   ouvintes.forEach((o) => o())
 }
 export const ler = () => estado

@@ -8,7 +8,7 @@ import { Ajustes } from './screens/Ajustes.tsx'
 import { DetalheSessao, Historico, Progresso } from './screens/Historico.tsx'
 import { Inicio } from './screens/Inicio.tsx'
 import { proximaSerie, relogio, Treino } from './screens/Treino.tsx'
-import { Sheet } from './ui.tsx'
+import { Janelas, Sheet } from './ui.tsx'
 
 const ABAS = [
   { id: 'treino', nome: 'Treinar', Icone: Dumbbell },
@@ -48,6 +48,7 @@ export default function App() {
       <Sheet aberto={!!resumo} fechar={() => setResumo(null)} titulo="Treino salvo 💪">
         {resumo && <DetalheSessao s={resumo} />}
       </Sheet>
+      <Janelas />
     </>
   )
 }

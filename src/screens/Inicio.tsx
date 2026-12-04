@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowDown, ArrowUp, CirclePlay, ImagePlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { duracao, kg, volume } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
+import { confirmar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, mudar, urlVideo, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { ImportarPrint } from './ImportarPrint.tsx'
@@ -105,7 +106,7 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
       ))}
       <button className="btn fantasma" onClick={() => setEscolher(true)}><Plus size={18} /> Exercício</button>
       <button className="btn" disabled={!r.nome.trim() || !r.itens.length} onClick={salvar}>Salvar rotina</button>
-      {existe && <button className="btn perigo" onClick={() => { if (confirm(`Apagar a rotina “${r.nome}”? O histórico continua.`)) { mudar((s) => ({ ...s, rotinas: s.rotinas.filter((x) => x.id !== r.id) })); fechar() } }}><Trash2 size={18} /> Apagar rotina</button>}
+      {existe && <button className="btn perigo" onClick={async () => { if (await confirmar(`A rotina “${r.nome}” some da lista. Os treinos já feitos continuam no histórico.`, { titulo: 'Apagar rotina?', ok: 'Apagar' })) { mudar((s) => ({ ...s, rotinas: s.rotinas.filter((x) => x.id !== r.id) })); fechar() } }}><Trash2 size={18} /> Apagar rotina</button>}
     </div>
   )
 }

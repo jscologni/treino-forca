@@ -195,3 +195,18 @@ a.icone { text-decoration: none; }
 .erro { color: var(--perigo); font-size: 14px; }
 .gira { animation: gira 1s linear infinite; }
 @keyframes gira { to { transform: rotate(360deg); } }
+
+/* janelas do app (avisos e confirmações no lugar das do navegador) */
+.janela { margin: auto; width: min(92vw, 420px); border: 1px solid var(--linha); border-radius: 20px; padding: 20px 18px 18px; background: var(--card); color: var(--giz); box-shadow: 0 24px 64px rgba(0,0,0,.55); }
+.janela::backdrop { background: rgba(0,0,0,.62); backdrop-filter: blur(3px); }
+.janela[open] { animation: janela-entra .18s ease-out; }
+@keyframes janela-entra { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+.janela form { display: flex; flex-direction: column; gap: 14px; }
+.janela h2 { display: flex; align-items: center; gap: 10px; font: 800 26px/1.1 var(--titulo); text-transform: uppercase; letter-spacing: .5px; }
+.janela.tom-ok h2 svg { color: var(--volt); }
+.janela.tom-erro h2 svg, .janela.tom-perigo h2 svg { color: var(--perigo); }
+.janela.tom-info h2 svg { color: var(--apagado); }
+.janela-msg { font-size: 17px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.janela-botoes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; margin-top: 4px; }
+.btn.cheio-perigo { background: var(--perigo); color: var(--sobre-volt); }
+@media (prefers-reduced-motion: reduce) { .janela[open] { animation: none; } }

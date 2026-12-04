@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Download, Flame, Heart, Timer, Trash2, Trophy } from 'lucide-react'
 import { duracao, kg, recordes, rm1, RM1_MAX, validas, volume, type Sessao } from '../lib/calc.ts'
+import { confirmar } from '../lib/janela.ts'
 import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
 import { Sheet } from '../ui.tsx'
 
@@ -48,7 +49,7 @@ export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void })
         </section>
       ))}
       <button className="btn" onClick={() => baixarFIT(s)}><Download size={18} /> Baixar .FIT para o Garmin Connect</button>
-      {apagar && <button className="btn perigo" onClick={() => confirm('Apagar este treino do histórico?') && apagar()}><Trash2 size={18} /> Apagar treino</button>}
+      {apagar && <button className="btn perigo" onClick={async () => { if (await confirmar('Ele some do histórico e dos gráficos de progresso. Não tem como desfazer.', { titulo: 'Apagar treino?', ok: 'Apagar' })) apagar() }}><Trash2 size={18} /> Apagar treino</button>}
     </div>
   )
 }

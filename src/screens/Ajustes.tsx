@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Bluetooth, Download, Heart, KeyRound, Upload } from 'lucide-react'
 import { lerChaveGemini, modeloGemini, salvarChaveGemini } from '../lib/importarPrint.ts'
 import { conectar, desconectar, temBluetooth, useFC } from '../lib/fc.ts'
+import { avisar, confirmar } from '../lib/janela.ts'
 import { exportar, importar, mudar, useEstado } from '../lib/store.ts'
 import { Num } from '../ui.tsx'
 
@@ -9,9 +10,11 @@ import { Num } from '../ui.tsx'
 export function ChipFC() {
   const fc = useFC()
   if (!temBluetooth()) return null
-  if (fc.status === 'ligado') return <button className="chip-fc on" onClick={() => confirm(`Desconectar ${fc.nome}?`) && desconectar()}><Heart size={16} fill="currentColor" /> {fc.bpm ?? '--'}</button>
+  if (fc.status === 'ligado') return <button className="chip-fc on" onClick={async () => { if (await confirmar(`A FC deixa de chegar do ${fc.nome}.`, { titulo: 'Desconectar?', ok: 'Desconectar', tom: 'info' })) desconectar() }}><Heart size={16} fill="currentColor" /> {fc.bpm ?? '--'}</button>
   if (fc.status === 'conectando' || fc.status === 'caiu') return <span className="chip-fc espera"><Heart size={16} /> {fc.status === 'caiu' ? 'religando…' : '…'}</span>
-  return <button className="chip-fc" onClick={() => conectar().catch((e) => e.name !== 'NotFoundError' && alert('Não conectou: ' + e.message))}><Bluetooth size={16} /> FC</button>
+  return <button className="chip-fc" onClick={() => conectar().catch((e) => { if (e.name !== 'NotFoundError') avisar(`${e.message}
+
+Confira se o relógio está em Transmitir FC e perto do celular.`, { titulo: 'Não conectou', tom: 'erro' }) })}><Bluetooth size={16} /> FC</button>
 }
 
 /** Chave da API do Gemini: fica numa chave própria do localStorage, fora do backup. */
@@ -30,7 +33,7 @@ function ChaveGemini() {
         </ol>
         {salva ? (
           <div className="linha-num"><span><KeyRound size={16} /> Chave salva (…{salva.slice(-4)})</span>
-            <button className="btn perigo pequeno" onClick={() => { if (confirm('Apagar a chave do Gemini deste celular?')) { salvarChaveGemini(''); setSalva('') } }}>Apagar</button>
+            <button className="btn perigo pequeno" onClick={async () => { if (await confirmar('Para importar prints de novo, vai precisar colar a chave outra vez.', { titulo: 'Apagar a chave?', ok: 'Apagar' })) { salvarChaveGemini(''); setSalva('') } }}>Apagar</button>
           </div>
         ) : (
           <>
@@ -98,8 +101,8 @@ export function Ajustes() {
       <input ref={arq} type="file" accept="application/json,.json" hidden onChange={async (x) => {
         const f = x.target.files?.[0]
         x.target.value = ''
-        if (!f || !confirm('Importar substitui tudo o que está no app agora. Continuar?')) return
-        try { importar(await f.text()); alert('Backup importado.') } catch (err) { alert((err as Error).message) }
+        if (!f || !(await confirmar('Tudo o que está no app agora será trocado pelo conteúdo do backup.', { titulo: 'Importar backup?', ok: 'Importar' }))) return
+        try { importar(await f.text()); avisar('Treinos, rotinas e ajustes do arquivo já estão no app.', { titulo: 'Backup importado', tom: 'ok' }) } catch (err) { avisar((err as Error).message, { titulo: 'Não deu para importar', tom: 'erro' }) }
       }} />
       <p className="nota">{e.sessoes.length} treinos salvos · {e.rotinas.length} rotinas · {e.meus.length} exercícios criados por você</p>
     </main>

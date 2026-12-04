@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, Sparkles, Trash2, X } from 'lucide-react'
 import { GRUPOS, normalizar, type Grupo } from '../lib/exercicios.ts'
 import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini } from '../lib/importarPrint.ts'
+import { avisar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, todosExercicios, useEstado, type ItemImportado } from '../lib/store.ts'
 import { EscolherExercicio, Num } from '../ui.tsx'
 
@@ -108,8 +109,8 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
         })}
         <button className="btn" disabled={!itens.length || !nome.trim()} onClick={() => {
           const r = acoes.importarRotina(nome, itens, destino === 'nova' ? null : destino)
-          alert(`Rotina “${r.nome}” salva com ${r.itens.length} exercícios.`)
           fechar()
+          avisar(`“${r.nome}” está em Treinar com ${r.itens.length} exercícios.`, { titulo: 'Rotina salva', tom: 'ok' })
         }}>Salvar rotina</button>
         <button className="btn fantasma" onClick={() => setItens(null)}>Voltar aos prints</button>
       </div>
