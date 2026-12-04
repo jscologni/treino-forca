@@ -43,7 +43,7 @@ export async function conectar(todos = false) {
     const nome = aparelho?.name ?? 'O aparelho'
     desconectar()
     // achou o relógio, mas ele não está mandando FC: falta ligar a transmissão nele
-    if ((e as Error).name === 'NotFoundError') throw new ErroFC(`${nome} apareceu, mas não está transmitindo a FC. No relógio: segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC e aperte START. Depois tente de novo.`)
+    if ((e as Error).name === 'NotFoundError') throw new ErroFC(`${nome} apareceu, mas não está transmitindo a FC. No relógio: comece a Musculação com Transmitir FC ligado (START › Musculação › UP › Configurações da atividade) ou segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC. Depois tente de novo.`)
     throw new ErroFC(`Não deu para conectar no ${nome} (${(e as Error).message}). Chegue o relógio perto do celular e tente de novo.`)
   }
 }

@@ -22,7 +22,7 @@ export function procurarFC(todos = false) {
     // fechou a lista sem escolher (ou ela veio vazia)
     if (e.name === 'NotFoundError') return avisar(todos
       ? 'Se a lista veio vazia mesmo procurando todos os aparelhos, o Chrome não está podendo usar o Bluetooth. No Android: Configurações › Apps › Chrome › Permissões › Dispositivos por perto = Permitir (e Localização ligada).'
-      : 'O relógio não apareceu? Ele só aparece enquanto estiver transmitindo: segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC › START, e a tela de transmissão precisa ficar aberta. Veja a lista completa em Ajustes.', { titulo: 'Nada escolhido', tom: 'info' })
+      : 'O relógio não apareceu? Ele só aparece enquanto estiver transmitindo: comece a Musculação no relógio (com Transmitir FC ligado nas configurações dela) ou use segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC. Passo a passo em Ajustes.', { titulo: 'Nada escolhido', tom: 'info' })
     avisar(e.message, { titulo: 'Não conectou', tom: 'erro' })
   })
 }
@@ -72,14 +72,16 @@ export function Ajustes() {
           <>
             <div className="linha-num"><span>Conexão</span><ChipFC /></div>
             <ol className="passos">
-              <li>No Forerunner 165: <b>segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC</b> e aperte <b>START</b>. O relógio mostra a tela de transmissão — deixe ela aberta (STOP encerra). Dá para pôr <i>Transmitir FC</i> nos controles (segurar LIGHT) para achar mais rápido.</li>
+              <li>No Forerunner 165, um dos dois jeitos:
+                <br /><b>Usando o relógio no treino (recomendado):</b> START › <b>Musculação</b> › aperte <b>UP</b> › Configurações da atividade › <b>Transmitir FC</b> = ligado (só na 1ª vez; fica salvo). Daí em diante, toda vez que começar a Musculação no relógio ele transmite em segundo plano, sem aviso na tela, e você usa o relógio normalmente. Para de transmitir quando você encerra a atividade.
+                <br /><b>Só transmitir:</b> segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC › START. O relógio fica só na tela de transmissão (STOP encerra).</li>
               <li>Aqui, toque em <b>FC</b> e escolha o relógio na lista.</li>
               <li>Mantenha o app aberto na tela durante o treino (ele deixa a tela acesa sozinho).</li>
             </ol>
             <details className="ajuda">
               <summary>Não aparece nada na lista?</summary>
               <ol className="passos">
-                <li>O relógio precisa estar <b>na tela de transmissão</b> (passo 1). Fora dela ele não aparece.</li>
+                <li>O relógio precisa estar transmitindo (passo 1): com a <b>Musculação já iniciada</b> no relógio, ou na tela de transmissão. Fora disso ele não aparece.</li>
                 <li>Android: <b>Configurações › Apps › Chrome › Permissões › Dispositivos por perto</b> = Permitir. Em alguns celulares, a <b>Localização</b> também precisa estar ligada.</li>
                 <li>Bluetooth do celular ligado e relógio a menos de 1 metro.</li>
                 <li>Ainda nada? Procure todos os aparelhos: se nem fones e TVs aparecem, é permissão do Chrome (item 2); se aparecem outros mas não o relógio, é a transmissão (item 1).</li>
