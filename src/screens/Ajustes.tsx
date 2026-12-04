@@ -1,5 +1,6 @@
-import { useRef } from 'react'
-import { Bluetooth, Download, Heart, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { Bluetooth, Download, Heart, KeyRound, Upload } from 'lucide-react'
+import { lerChaveGemini, MODELO_GEMINI, salvarChaveGemini } from '../lib/importarPrint.ts'
 import { conectar, desconectar, temBluetooth, useFC } from '../lib/fc.ts'
 import { exportar, importar, mudar, useEstado } from '../lib/store.ts'
 import { Num } from '../ui.tsx'
@@ -11,6 +12,36 @@ export function ChipFC() {
   if (fc.status === 'ligado') return <button className="chip-fc on" onClick={() => confirm(`Desconectar ${fc.nome}?`) && desconectar()}><Heart size={16} fill="currentColor" /> {fc.bpm ?? '--'}</button>
   if (fc.status === 'conectando' || fc.status === 'caiu') return <span className="chip-fc espera"><Heart size={16} /> {fc.status === 'caiu' ? 'religando…' : '…'}</span>
   return <button className="chip-fc" onClick={() => conectar().catch((e) => e.name !== 'NotFoundError' && alert('Não conectou: ' + e.message))}><Bluetooth size={16} /> FC</button>
+}
+
+/** Chave da API do Gemini: fica numa chave própria do localStorage, fora do backup. */
+function ChaveGemini() {
+  const [salva, setSalva] = useState(lerChaveGemini)
+  const [txt, setTxt] = useState('')
+  return (
+    <>
+      <h2 className="secao">Importar ficha por print (IA)</h2>
+      <div className="caixa pilha">
+        <p className="nota">Lê a ficha do app da academia a partir de prints (Treinar › Importar print da ficha) com o Gemini do Google, no plano gratuito.</p>
+        <ol className="passos">
+          <li>Abra <b>aistudio.google.com</b> e entre com sua conta Google.</li>
+          <li>Toque em <b>Get API key</b> › <b>Create API key</b> (não pede cartão).</li>
+          <li>Copie a chave e cole abaixo.</li>
+        </ol>
+        {salva ? (
+          <div className="linha-num"><span><KeyRound size={16} /> Chave salva (…{salva.slice(-4)})</span>
+            <button className="btn perigo pequeno" onClick={() => { if (confirm('Apagar a chave do Gemini deste celular?')) { salvarChaveGemini(''); setSalva('') } }}>Apagar</button>
+          </div>
+        ) : (
+          <>
+            <input className="campo-texto" type="password" autoComplete="off" placeholder="Cole a chave da API do Gemini" value={txt} onChange={(x) => setTxt(x.target.value)} />
+            <button className="btn fantasma pequeno" disabled={!txt.trim()} onClick={() => { salvarChaveGemini(txt); setSalva(lerChaveGemini()); setTxt('') }}>Salvar chave</button>
+          </>
+        )}
+        <p className="nota">A chave fica só neste celular e não vai no backup exportado. Os prints são enviados ao Google só para a leitura. Modelo: {MODELO_GEMINI}.</p>
+      </div>
+    </>
+  )
 }
 
 export function Ajustes() {
@@ -55,6 +86,8 @@ export function Ajustes() {
         </ol>
         <p className="nota"><b>Se também gravou no relógio</b> (app Carga ou Musculação do Garmin), escolha uma das duas e apague a outra, senão tempo e calorias contam em dobro. A do <b>relógio</b> entra na carga de treino, no Body Battery e na recuperação — a Garmin não calcula isso para arquivo importado. A do <b>.FIT do celular</b> tem a lista de exercícios, cargas e reps conferidas. Na dúvida, fique com a do relógio e use este app como o registro das cargas.</p>
       </div>
+
+      <ChaveGemini />
 
       <h2 className="secao">Backup</h2>
       <p className="nota">Os dados ficam só neste celular. Exporte de vez em quando.</p>

@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Flame, MoreVertical, NotebookPen, Plus, Repeat, Smartphone, Timer, Trash2, TrendingUp } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CirclePlay, Flame, MoreVertical, NotebookPen, Plus, Repeat, Smartphone, Timer, Trash2, TrendingUp } from 'lucide-react'
 import { anilhas, calorias, kg, sugerir, ultimaVez, type Sessao } from '../lib/calc.ts'
 import { iniciarDescanso, liberarSom, useTique } from '../lib/descanso.ts'
-import { acoes, exercicio, fcAtual, ler, useEstado } from '../lib/store.ts'
+import { acoes, exercicio, fcAtual, ler, urlVideo, useEstado } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { ChipFC } from './Ajustes.tsx'
 import { Contar, prepararContar } from './Contar.tsx'
@@ -61,7 +61,10 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
                 {placas && <p className="dica anilhas">Por lado (barra 20): <b>{placas.out.map(kg).join(' + ') || '—'}</b>{placas.sobra > 0 && ` (faltam ${kg(placas.sobra)} kg)`}</p>}
                 {nota && <p className="nota-ex"><NotebookPen size={14} /> {nota}</p>}
               </div>
-              <button className="icone" aria-label={`Opções de ${ex.nome}`} onClick={() => setMenu(i)}><MoreVertical /></button>
+              <span className="acoes-ex">
+                <a className="icone" href={urlVideo(ex, e.videos)} target="_blank" rel="noopener noreferrer" aria-label={`Vídeo de execução: ${ex.nome}`}><CirclePlay /></a>
+                <button className="icone" aria-label={`Opções de ${ex.nome}`} onClick={() => setMenu(i)}><MoreVertical /></button>
+              </span>
             </header>
             <div className="series">
               <div className="serie cab"><span>#</span><span>kg</span><span>reps</span><span /></div>
@@ -132,6 +135,12 @@ function MenuItem({ i, fechar, trocar }: { i: number; fechar: () => void; trocar
       <div className="linha-num"><span>Reps máx.</span><Num rotulo="reps máximas" valor={it.repMax} passo={1} min={1} mudar={(n) => acoes.mudarItem(i, { repMax: n })} /></div>
       <button className="btn fantasma" onClick={() => { acoes.aquecimento(i); fechar() }}><Flame size={18} /> Série de aquecimento</button>
       <button className="btn fantasma" onClick={() => { const n = prompt('Anotação deste exercício (ex.: banco no furo 4, pegada aberta)', ler().notas?.[it.ex] ?? ''); if (n !== null) acoes.nota(it.ex, n) }}><NotebookPen size={18} /> Anotação</button>
+      <button className="btn fantasma" onClick={() => {
+        const n = prompt('Link do vídeo de execução (YouTube). Deixe vazio para voltar à busca automática.', ler().videos?.[it.ex] ?? '')
+        if (n === null) return
+        if (n.trim() && !/^https?:\/\//i.test(n.trim())) { alert('Cole um link que comece com https://'); return }
+        acoes.video(it.ex, n)
+      }}><CirclePlay size={18} /> Link de vídeo (YouTube)</button>
       <button className="btn fantasma" onClick={trocar}><Repeat size={18} /> Trocar exercício</button>
       <div className="dupla">
         <button className="btn fantasma" onClick={() => { acoes.mover(i, -1); fechar() }}><ArrowUp size={18} /> Subir</button>

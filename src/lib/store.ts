@@ -1,11 +1,11 @@
 // Estado do app, guardado no próprio celular (localStorage). Sem servidor, sem login.
 import { useSyncExternalStore } from 'react'
-import { EXERCICIOS, type Exercicio } from './exercicios.ts'
+import { EXERCICIOS, novoExercicio, type Equip, type Exercicio, type Grupo } from './exercicios.ts'
 import { FC_PASSO, fechar, sugerir, ultimaVez, type FC, type Item, type Perfil, type Serie, type Sessao } from './calc.ts'
 
 export type ItemRotina = { ex: string; series: number; repMin: number; repMax: number; descanso: number }
 export type Rotina = { id: string; nome: string; itens: ItemRotina[] }
-export type Estado = { v: 1; perfil: Perfil; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string> }
+export type Estado = { v: 1; perfil: Perfil; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string>; videos: Record<string, string> }
 
 const CHAVE = 'treino-forca'
 const it = (ex: string, series = 3, repMin = 8, repMax = 12, descanso = 90): ItemRotina => ({ ex, series, repMin, repMax, descanso })
@@ -14,6 +14,7 @@ const INICIAL: Estado = {
   perfil: { peso: 80, idade: 30, sexo: 'M', descanso: 90 },
   meus: [],
   notas: {},
+  videos: {},
   sessoes: [],
   atual: null,
   rotinas: [
@@ -134,6 +135,44 @@ export const acoes = {
   },
   /** Anotação fixa do exercício (ex.: "banco no furo 4"). Vale para todos os treinos. */
   nota(ex: string, txt: string) { mudar((e) => ({ ...e, notas: { ...e.notas, [ex]: txt.trim() } })) },
+  /** Vídeo de execução próprio do exercício; vazio volta para a busca automática do YouTube. */
+  video(ex: string, url: string) {
+    const u = url.trim()
+    mudar((e) => {
+      const videos = { ...(e.videos ?? {}) }
+      if (u) videos[ex] = u
+      else delete videos[ex]
+      return { ...e, videos }
+    })
+  },
+  /**
+   * Salva uma ficha importada (print da academia): cria em "meus" só os exercícios que não
+   * casaram com a base, guarda as notas do professor e cria a rotina ou substitui a escolhida.
+   */
+  importarRotina(nome: string, itens: ItemImportado[], substituir: string | null): Rotina {
+    const e = ler()
+    const novos: Exercicio[] = []
+    const notas: Record<string, string> = {}
+    const lista: ItemRotina[] = itens.map((x) => {
+      let ex = x.exId
+      if (!ex) {
+        const n = novoExercicio(x.nomeOriginal.trim() || 'Exercício', x.grupo, x.equip)
+        novos.push(n)
+        ex = n.id
+      }
+      if (x.nota?.trim()) notas[ex] = x.nota.trim()
+      return { ex, series: x.series, repMin: x.repMin, repMax: x.repMax, descanso: x.descanso }
+    })
+    const r: Rotina = { id: substituir ?? Date.now().toString(36), nome: nome.trim() || 'Ficha importada', itens: lista }
+    const existe = !!substituir && e.rotinas.some((x) => x.id === substituir)
+    mudar((s) => ({
+      ...s,
+      meus: [...s.meus, ...novos],
+      notas: { ...s.notas, ...notas },
+      rotinas: existe ? s.rotinas.map((x) => (x.id === r.id ? r : x)) : [...s.rotinas, r],
+    }))
+    return r
+  },
   descartar() { mudar((e) => ({ ...e, atual: null })); limparFC() },
   apagarSessao(id: string) { mudar((e) => ({ ...e, sessoes: e.sessoes.filter((s) => s.id !== id) })) },
   /** Salva o treino em andamento como rotina nova. */
@@ -149,6 +188,16 @@ export function exportar() {
   const blob = new Blob([JSON.stringify(ler())], { type: 'application/json' })
   baixar(blob, `treino-backup-${new Date().toISOString().slice(0, 10)}.json`)
 }
+/** Exercício lido de um print, já revisado. exId null = vira exercício novo em "meus". */
+export type ItemImportado = { exId: string | null; nomeOriginal: string; grupo: Grupo; equip: Equip; series: number; repMin: number; repMax: number; descanso: number; nota?: string }
+
+/** Link do vídeo de execução: o salvo pelo usuário ou uma busca no YouTube. */
+export function urlVideo(ex: Exercicio, videos?: Record<string, string>): string {
+  const salvo = videos?.[ex.id]
+  if (salvo && /^https?:\/\//i.test(salvo)) return salvo // só abre link web (nada de javascript: etc.)
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(`execução correta ${ex.nome} musculação`)}`
+}
+
 /** Mantém repMin ≤ repMax: o campo que acabou de mudar manda, o outro acompanha. */
 export function faixaReps<T extends { repMin: number; repMax: number }>(x: T, mudou: Partial<T>): T {
   if (x.repMin <= x.repMax) return x

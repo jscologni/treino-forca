@@ -177,3 +177,21 @@ tr.aquec td { color: var(--aquec); }
 .dica-grafico { font-size: 14px; padding: 6px; color: var(--apagado); }
 .dica-grafico b { color: var(--giz); }
 .tabela-prog { background: var(--card); border-radius: 14px; overflow: hidden; }
+
+/* vídeo de execução e importação por print */
+.acoes-ex { display: flex; align-items: flex-start; }
+a.icone { text-decoration: none; }
+.campo-texto { height: 50px; background: var(--alto); border: 0; border-radius: 12px; padding: 0 12px; color: var(--giz); font-size: 16px; width: 100%; }
+.campo-select.pequeno { height: 40px; font-size: 15px; }
+.caixa p svg { vertical-align: -2px; }
+.prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 8px; }
+.prints figure { position: relative; aspect-ratio: 9 / 16; border-radius: 10px; overflow: hidden; background: var(--alto); }
+.prints img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.prints .icone { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.65); color: var(--giz); }
+.item-import { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+.item-import small { color: var(--apagado); font-size: 12px; }
+.selo { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; padding: 2px 7px; border-radius: 6px; background: var(--card); color: var(--apagado); }
+.selo.novo { background: color-mix(in srgb, var(--aquec) 18%, var(--card)); color: var(--aquec); }
+.erro { color: var(--perigo); font-size: 14px; }
+.gira { animation: gira 1s linear infinite; }
+@keyframes gira { to { transform: rotate(360deg); } }

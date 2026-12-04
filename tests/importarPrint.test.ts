@@ -1,0 +1,105 @@
+import assert from 'node:assert/strict'
+import { EXERCICIOS } from '../src/lib/exercicios.ts'
+import { chamarGemini, ErroImportacao, lerResposta, mensagemErro, montarPrompt, validarTreino } from '../src/lib/importarPrint.ts'
+
+// ---------- lerResposta ----------
+assert.deepEqual(lerResposta('{"nome":"A","itens":[]}'), { nome: 'A', itens: [] })
+assert.deepEqual(lerResposta('```json\n{"nome":"A","itens":[]}\n```'), { nome: 'A', itens: [] })
+assert.deepEqual(lerResposta('Aqui está:\n{"nome":"B","itens":[]} fim'), { nome: 'B', itens: [] })
+assert.throws(() => lerResposta('não sei'), ErroImportacao)
+
+// ---------- validarTreino ----------
+const resposta = {
+  nome: '  Treino A – Peito e Tríceps ',
+  itens: [
+    { exId: 'supino-inclinado-h', nomeOriginal: 'Supino Inc. Halt.', grupo: 'Peito', equip: 'Halteres', series: 4, repMin: 8, repMax: 12, descanso: 90 },
+    { exId: 'id-que-nao-existe', nomeOriginal: 'Leg 45', grupo: 'Pernas', equip: 'Máquina', series: 3, repMin: 12, repMax: 10, descanso: 120 }, // id inventado + faixa invertida
+    { exId: null, nomeOriginal: 'Tríceps Francês Polia', grupo: 'Tríceps', equip: 'Polia', series: '3', repMin: '10-12', repMax: null, descanso: "1'30", nota: '  cadência 3-1-1 ' },
+    { exId: null, nomeOriginal: 'Burpee com salto', grupo: 'Inventado', equip: 'Nave', series: 0, repMin: 0, repMax: 500, descanso: -5 }, // não existe: vira novo
+    { nomeOriginal: '', exId: null }, // vazio: ignora
+    'lixo',
+  ],
+}
+const r = validarTreino(resposta, EXERCICIOS, 75)
+assert.equal(r.nome, 'Treino A – Peito e Tríceps')
+assert.equal(r.itens.length, 4)
+const [a, b, c, d] = r.itens
+assert.deepEqual([a.exId, a.series, a.repMin, a.repMax, a.descanso], ['supino-inclinado-h', 4, 8, 12, 90])
+assert.equal(b.exId, 'leg-press', 'id inexistente: casa pelo nome lido')
+assert.deepEqual([b.repMin, b.repMax], [10, 12], 'repMin ≤ repMax')
+assert.equal(c.exId, 'triceps-frances-polia')
+assert.deepEqual([c.series, c.repMin, c.repMax, c.descanso, c.nota], [3, 10, 10, 90, 'cadência 3-1-1'])
+assert.equal(d.exId, null, 'sem correspondência: exercício novo')
+assert.deepEqual([d.grupo, d.equip, d.series, d.repMin, d.repMax, d.descanso], ['Peito', 'Máquina', 1, 1, 100, 0], 'números dentro dos limites')
+// sem descanso no print: usa o padrão do perfil
+assert.equal(validarTreino({ nome: 'X', itens: [{ nomeOriginal: 'Extensora', series: 3, repMin: 10, repMax: 12 }] }, EXERCICIOS, 75).itens[0].descanso, 75)
+// formatos ruins
+assert.throws(() => validarTreino({ nome: 'X' }, EXERCICIOS, 90), ErroImportacao)
+assert.throws(() => validarTreino(null, EXERCICIOS, 90), ErroImportacao)
+assert.throws(() => validarTreino({ nome: 'X', itens: [] }, EXERCICIOS, 90), /Não achei exercícios/)
+assert.equal(validarTreino({ nome: '', itens: [{ nomeOriginal: 'Leg 45' }] }, EXERCICIOS, 90).nome, 'Ficha importada')
+
+// ---------- prompt ----------
+const p = montarPrompt(EXERCICIOS, 90)
+assert.ok(p.includes('supino-inclinado-h: Supino inclinado com halteres (Peito, Halteres)'))
+assert.ok(p.includes('use 90'))
+
+// ---------- erros da API ----------
+assert.match(mensagemErro(400, '{"error":{"message":"API key not valid"}}'), /chave .* não é válida/)
+assert.match(mensagemErro(403, ''), /recusada/)
+assert.match(mensagemErro(429, ''), /Limite gratuito/)
+assert.match(mensagemErro(503, ''), /instável/)
+
+// ---------- chamada (fetch falso: nada sai da máquina) ----------
+const img = [{ mime: 'image/jpeg', dados: 'AAAA' }]
+const resp = (status: number, corpo: unknown) => (async () => new Response(typeof corpo === 'string' ? corpo : JSON.stringify(corpo), { status })) as unknown as typeof fetch
+await assert.rejects(chamarGemini(img, '', 'p', resp(200, {})), /Falta a chave/)
+await assert.rejects(chamarGemini(img, 'k', 'p', resp(429, '')), /Limite gratuito/)
+await assert.rejects(chamarGemini(img, 'k', 'p', (async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch), /Sem internet/)
+await assert.rejects(chamarGemini(img, 'k', 'p', resp(200, { candidates: [{ finishReason: 'SAFETY' }] })), /recusou/)
+let pedido: { url: string; init: RequestInit } | null = null
+const ok = (async (url: string, init: RequestInit) => {
+  pedido = { url, init }
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"nome":"A","itens":[]}' }] } }] }), { status: 200 })
+}) as unknown as typeof fetch
+assert.equal(await chamarGemini(img, ' minha-chave ', 'p', ok), '{"nome":"A","itens":[]}')
+const enviado = pedido as unknown as { url: string; init: RequestInit }
+assert.ok(!enviado.url.includes('minha-chave'), 'a chave não vai na URL')
+assert.equal((enviado.init.headers as Record<string, string>)['x-goog-api-key'], 'minha-chave')
+const body = JSON.parse(String(enviado.init.body))
+assert.equal(body.contents[0].parts[1].inline_data.mime_type, 'image/jpeg')
+assert.equal(body.generationConfig.responseMimeType, 'application/json')
+
+// ---------- salvar a rotina importada (store com localStorage de mentira) ----------
+const mem = new Map<string, string>()
+;(globalThis as any).localStorage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) }
+const { acoes, ler } = await import('../src/lib/store.ts')
+const rot = acoes.importarRotina('Ficha nova', r.itens, null)
+let e = ler()
+assert.equal(e.rotinas.at(-1)!.id, rot.id)
+assert.equal(e.meus.length, 1, 'só o exercício sem correspondência vira "meu"')
+assert.equal(e.meus[0].nome, 'Burpee com salto')
+assert.equal(rot.itens[3].ex, e.meus[0].id)
+assert.equal(e.notas['triceps-frances-polia'], 'cadência 3-1-1')
+// atualizar rotina existente: mesmo id, exercícios trocados
+const antes = e.rotinas.length
+acoes.importarRotina('Treino A novo', [r.itens[0]], 'a')
+e = ler()
+assert.equal(e.rotinas.length, antes)
+assert.deepEqual(e.rotinas.find((x) => x.id === 'a')!.itens.map((x) => x.ex), ['supino-inclinado-h'])
+// a chave do Gemini nunca entra no estado salvo (e portanto no backup)
+mem.set('treino-forca-gemini-key', 'segredo')
+acoes.nota('extensora', 'x')
+assert.ok(!mem.get('treino-forca')!.includes('segredo'))
+// vídeo: link próprio só se for web
+const { urlVideo } = await import('../src/lib/store.ts')
+const ext = EXERCICIOS.find((x) => x.id === 'extensora')!
+assert.match(urlVideo(ext), /^https:\/\/www\.youtube\.com\/results\?search_query=.*Cadeira%20extensora/)
+assert.equal(urlVideo(ext, { extensora: 'https://youtu.be/abc' }), 'https://youtu.be/abc')
+assert.match(urlVideo(ext, { extensora: 'javascript:alert(1)' }), /youtube\.com\/results/)
+acoes.video('extensora', ' https://youtu.be/xyz ')
+assert.equal(ler().videos.extensora, 'https://youtu.be/xyz')
+acoes.video('extensora', '')
+assert.ok(!('extensora' in ler().videos))
+
+console.log('importarPrint ok')

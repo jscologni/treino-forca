@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Minus, Plus, Search, X } from 'lucide-react'
-import { EQUIPS, GRUPOS, novoExercicio, type Equip, type Grupo } from './lib/exercicios.ts'
+import { EQUIPS, GRUPOS, normalizar, novoExercicio, type Equip, type Grupo } from './lib/exercicios.ts'
 import { mudar, todosExercicios, useEstado } from './lib/store.ts'
 
 /** Folha que sobe de baixo (usa <dialog> nativo: Voltar do Android e Esc fecham). */
@@ -50,8 +50,9 @@ export function EscolherExercicio({ escolher }: { escolher: (id: string) => void
   const [g, setG] = useState<Grupo | null>(null)
   const [criando, setCriando] = useState(false)
   const [eq, setEq] = useState<Equip>('Máquina')
-  const tira = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
-  const lista = todosExercicios(e).filter((x) => (!g || x.grupo === g) && tira(x.nome).includes(tira(q)))
+  // busca no nome e nos apelidos de ficha ("Leg 45", "Puxada alta", "Sup. Inc. Halt.")
+  const nq = normalizar(q)
+  const lista = todosExercicios(e).filter((x) => (!g || x.grupo === g) && (!nq || [x.nome, ...(x.apelidos ?? [])].some((y) => normalizar(y).includes(nq))))
   return (
     <div className="escolher">
       <label className="busca"><Search size={18} /><input autoFocus={matchMedia('(pointer: fine)').matches} placeholder="Buscar exercício" value={q} onChange={(x) => setQ(x.target.value)} /></label>

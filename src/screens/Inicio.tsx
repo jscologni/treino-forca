@@ -1,13 +1,15 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, CirclePlay, ImagePlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { duracao, kg, volume } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
-import { acoes, exercicio, faixaReps, mudar, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
+import { acoes, exercicio, faixaReps, mudar, urlVideo, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
+import { ImportarPrint } from './ImportarPrint.tsx'
 
 export function Inicio() {
   const e = useEstado()
   const [editar, setEditar] = useState<Rotina | null>(null)
+  const [importar, setImportar] = useState(false)
   const semana = Date.now() - 7 * 864e5
   const daSemana = e.sessoes.filter((s) => s.inicio >= semana)
   const comecar = (r: Rotina | null) => {
@@ -48,9 +50,13 @@ export function Inicio() {
         <button className="btn fantasma" onClick={() => setEditar({ id: Date.now().toString(36), nome: '', itens: [] })}><Plus size={18} /> Nova rotina</button>
         <button className="btn fantasma" onClick={() => comecar(null)}><Play size={18} /> Treino livre</button>
       </div>
+      <button className="btn fantasma" onClick={() => setImportar(true)}><ImagePlus size={18} /> Importar print da ficha</button>
 
       <Sheet aberto={!!editar} fechar={() => setEditar(null)} titulo={editar?.nome ? 'Editar rotina' : 'Nova rotina'}>
         {editar && <EditarRotina inicial={editar} fechar={() => setEditar(null)} />}
+      </Sheet>
+      <Sheet aberto={importar} fechar={() => setImportar(false)} titulo="Importar ficha">
+        <ImportarPrint fechar={() => setImportar(false)} />
       </Sheet>
     </main>
   )
@@ -83,6 +89,7 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
           <header>
             <b>{exercicio(e, x.ex).nome}</b>
             <span>
+              <a className="icone" href={urlVideo(exercicio(e, x.ex), e.videos)} target="_blank" rel="noopener noreferrer" aria-label="Vídeo de execução"><CirclePlay size={18} /></a>
               <button className="icone" aria-label="Subir" onClick={() => mover(i, -1)}><ArrowUp size={18} /></button>
               <button className="icone" aria-label="Descer" onClick={() => mover(i, 1)}><ArrowDown size={18} /></button>
               <button className="icone" aria-label="Tirar" onClick={() => setR({ ...r, itens: r.itens.filter((_, j) => j !== i) })}><Trash2 size={18} /></button>
