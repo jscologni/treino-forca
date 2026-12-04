@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { Bluetooth, Download, Heart, KeyRound, Upload } from 'lucide-react'
-import { lerChaveGemini, MODELO_GEMINI, salvarChaveGemini } from '../lib/importarPrint.ts'
+import { lerChaveGemini, modeloGemini, salvarChaveGemini } from '../lib/importarPrint.ts'
 import { conectar, desconectar, temBluetooth, useFC } from '../lib/fc.ts'
 import { exportar, importar, mudar, useEstado } from '../lib/store.ts'
 import { Num } from '../ui.tsx'
@@ -38,7 +38,7 @@ function ChaveGemini() {
             <button className="btn fantasma pequeno" disabled={!txt.trim()} onClick={() => { salvarChaveGemini(txt); setSalva(lerChaveGemini()); setTxt('') }}>Salvar chave</button>
           </>
         )}
-        <p className="nota">A chave fica só neste celular e não vai no backup exportado. Os prints são enviados ao Google só para a leitura. Modelo: {MODELO_GEMINI}.</p>
+        <p className="nota">A chave fica só neste celular e não vai no backup exportado. Os prints são enviados ao Google só para a leitura. Modelo: {modeloGemini()} (troca sozinho quando o Google aposenta um).</p>
       </div>
     </>
   )

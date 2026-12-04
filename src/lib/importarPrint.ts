@@ -4,9 +4,25 @@
 import { buscarExercicioPorNome, EQUIPS, GRUPOS, type Equip, type Exercicio, type Grupo } from './exercicios.ts'
 import type { ItemImportado } from './store.ts'
 
-/** Troque aqui quando o Google lançar um modelo novo. */
-export const MODELO_GEMINI = 'gemini-2.5-flash'
-const URL_API = `https://generativelanguage.googleapis.com/v1beta/models/${MODELO_GEMINI}:generateContent`
+const BASE_API = 'https://generativelanguage.googleapis.com/v1beta/'
+/** Apelido que o Google mantém apontando para o Flash atual. Se ele sumir (404), o app pergunta
+ *  ao Google quais modelos a chave enxerga, escolhe o Flash mais novo e lembra dele. */
+export const MODELO_PADRAO = 'gemini-flash-latest'
+const CHAVE_MODELO = 'treino-forca-gemini-modelo'
+export const modeloGemini = () => { try { return localStorage.getItem(CHAVE_MODELO) || MODELO_PADRAO } catch { return MODELO_PADRAO } }
+const guardarModelo = (m: string) => { try { if (m === MODELO_PADRAO) localStorage.removeItem(CHAVE_MODELO); else localStorage.setItem(CHAVE_MODELO, m) } catch { /* sem armazenamento */ } }
+
+type ModeloApi = { name?: string; supportedGenerationMethods?: string[] }
+/** Da lista de modelos da API, o melhor para ler imagens: Flash estável, não-lite, versão mais alta. */
+export function escolherModelo(modelos: ModeloApi[]): string | null {
+  const ok = modelos
+    .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
+    .map((m) => (m.name ?? '').replace(/^models\//, ''))
+    .filter((n) => /^gemini-\d+(\.\d+)?-flash/.test(n) && !/tts|image|live|audio|embed|exp|thinking|robotics|computer|native/.test(n))
+    .map((n) => ({ n, previa: /preview/.test(n) ? 1 : 0, lite: /lite/.test(n) ? 1 : 0, v: parseFloat(n.slice(7)) }))
+    .sort((a, b) => a.previa - b.previa || a.lite - b.lite || b.v - a.v || a.n.length - b.n.length)
+  return ok[0]?.n ?? null
+}
 
 // ---------- chave da API ----------
 export const CHAVE_GEMINI = 'treino-forca-gemini-key'
@@ -171,6 +187,7 @@ export function mensagemErro(status: number, corpo: string): string {
   if (status === 401 || status === 403) return 'A chave da API do Gemini foi recusada. Gere outra no AI Studio e salve em Ajustes.'
   if (status === 429) return 'Limite gratuito do Gemini atingido por agora. Espere um minuto e tente de novo (ou amanhã, se foi o limite do dia).'
   if (status === 413) return 'Imagens grandes demais. Mande menos prints de cada vez.'
+  if (status === 404) return 'Não achei um modelo do Gemini disponível para a sua chave (o Google troca os modelos de tempos em tempos). Tente de novo mais tarde.'
   if (status >= 500) return 'O Gemini está instável agora. Tente de novo em alguns instantes.'
   return `O Gemini não aceitou o pedido (erro ${status}). Tente de novo.`
 }
@@ -183,16 +200,25 @@ export async function chamarGemini(imagens: Imagem[], chave: string, prompt: str
     generationConfig: {
       responseMimeType: 'application/json',
       responseSchema: ESQUEMA,
-      temperature: 0.1,
-      thinkingConfig: { thinkingBudget: 0 }, // ler ficha não precisa "pensar": mais rápido e gasta menos cota (tire se mudar para um modelo Pro)
+      // sem temperature/thinkingConfig: cada geração de modelo aceita valores diferentes, e o padrão lê bem
     },
   }
+  const cabecalho = { 'Content-Type': 'application/json', 'x-goog-api-key': chave.trim() }
+  const tentar = (modelo: string) => buscar(`${BASE_API}models/${modelo}:generateContent`, { method: 'POST', headers: cabecalho, body: JSON.stringify(corpo) })
+  let modelo = modeloGemini()
   let r: Response
   try {
-    r = await buscar(URL_API, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': chave.trim() }, body: JSON.stringify(corpo) })
+    r = await tentar(modelo)
+    if (r.status === 404) {
+      // modelo aposentado: pergunta quais existem e tenta o Flash mais novo
+      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho })
+      const novo = l.ok ? escolherModelo(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : null
+      if (novo && novo !== modelo) { modelo = novo; r = await tentar(modelo) }
+    }
   } catch {
     throw new ErroImportacao('Sem internet (ou o Google não respondeu). Confira a conexão e tente de novo.')
   }
+  if (r.ok) guardarModelo(modelo)
   if (!r.ok) throw new ErroImportacao(mensagemErro(r.status, await r.text().catch(() => '')))
   const j = await r.json().catch(() => null) as { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>; promptFeedback?: { blockReason?: string } } | null
   const c = j?.candidates?.[0]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { EXERCICIOS } from '../src/lib/exercicios.ts'
-import { chamarGemini, ErroImportacao, lerResposta, mensagemErro, montarPrompt, validarTreino } from '../src/lib/importarPrint.ts'
+import { chamarGemini, ErroImportacao, escolherModelo, lerResposta, mensagemErro, montarPrompt, validarTreino } from '../src/lib/importarPrint.ts'
 
 // ---------- lerResposta ----------
 assert.deepEqual(lerResposta('{"nome":"A","itens":[]}'), { nome: 'A', itens: [] })
@@ -69,6 +69,33 @@ assert.equal((enviado.init.headers as Record<string, string>)['x-goog-api-key'],
 const body = JSON.parse(String(enviado.init.body))
 assert.equal(body.contents[0].parts[1].inline_data.mime_type, 'image/jpeg')
 assert.equal(body.generationConfig.responseMimeType, 'application/json')
+assert.ok(enviado.url.includes('/models/gemini-flash-latest:generateContent'))
+
+// ---------- modelo aposentado (404): escolhe outro pela lista da API ----------
+const lista = [
+  { name: 'models/gemini-2.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+  { name: 'models/gemini-3.5-flash', supportedGenerationMethods: ['generateContent', 'countTokens'] },
+  { name: 'models/gemini-3.8-flash-preview-09-2026', supportedGenerationMethods: ['generateContent'] },
+  { name: 'models/gemini-3.5-flash-preview-tts', supportedGenerationMethods: ['generateContent'] },
+  { name: 'models/gemini-3.5-pro', supportedGenerationMethods: ['generateContent'] },
+  { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
+]
+assert.equal(escolherModelo(lista), 'gemini-3.5-flash', 'Flash estável mais novo, sem lite/preview/tts/pro')
+assert.equal(escolherModelo(lista.filter((m) => m.name !== 'models/gemini-3.5-flash')), 'gemini-2.5-flash-lite', 'estável lite antes de preview')
+assert.equal(escolherModelo([]), null)
+const urls: string[] = []
+const aposentado = (async (url: string, init: RequestInit) => {
+  urls.push(url)
+  assert.equal((init.headers as Record<string, string>)['x-goog-api-key'], 'k')
+  if (url.endsWith('/models?pageSize=1000')) return new Response(JSON.stringify({ models: lista }), { status: 200 })
+  if (url.includes('gemini-flash-latest')) return new Response('{"error":{"code":404}}', { status: 404 })
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }] }), { status: 200 })
+}) as unknown as typeof fetch
+assert.equal(await chamarGemini(img, 'k', 'p', aposentado), '{"ok":1}')
+assert.equal(urls.length, 3)
+assert.ok(urls[2].includes('/models/gemini-3.5-flash:generateContent'))
+// sem nenhum modelo servindo: mensagem clara
+await assert.rejects(chamarGemini(img, 'k', 'p', (async (url: string) => url.includes('pageSize') ? new Response('{"models":[]}') : new Response('', { status: 404 })) as unknown as typeof fetch), /Não achei um modelo/)
 
 // ---------- salvar a rotina importada (store com localStorage de mentira) ----------
 const mem = new Map<string, string>()
