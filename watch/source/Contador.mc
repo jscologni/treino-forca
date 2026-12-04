@@ -7,20 +7,29 @@ import Toybox.Math;
 // "sobe-e-desce" (velocidade integrada: o braço sobe e desce sem girar) — e vale o do
 // tipo de movimento detectado. Cada rep tem duas meias-voltas; a rep conta na primeira.
 // Diferença do celular: aqui a série começa e termina no botão, sem espera.
+// Contra falso positivo (digitar, ajeitar a manga, apertar UP/DOWN): mínimos absolutos de
+// movimento, só vale movimento em ritmo (2 reps seguidas) e o botão desfaz o tranco do dedo.
+// Cópia fiel em tests/contadorRelogio.ts, testada com sinais simulados: mudou um, mude o outro.
 class Contador {
     hidden const N = 75;          // janela de 3 s
     hidden const DT = 0.04;       // 25 Hz
     hidden const IGNORAR = 15;    // 0,6 s depois do botão (o próprio toque mexe o pulso)
     // filtros (constantes para 25 Hz)
-    hidden const AL = 0.04 / (0.053 + 0.04);   // passa-baixa ~3 Hz
+    hidden const AL = 0.04 / (0.106 + 0.04);   // passa-baixa ~1,5 Hz (rep dura ≥ 0,8 s)
     hidden const AM = 0.04 / (3.0 + 0.04);     // média lenta (3 s)
     hidden const FUGA = 1.0 - 0.04 / 2.0;      // vazamento da velocidade (2 s)
     hidden const AREF = 0.04 / (0.5 + 0.04);   // referência de "parado"
+    hidden const MIN_VEL = 0.25;     // m/s: abaixo disso não é repetição
+    hidden const MIN_GIRO = 2.0;     // m/s²: ~12° de giro do pulso
+    hidden const INTERVALO = 400;    // ms mínimos entre meias-voltas
+    hidden const RITMO = 3200;       // ms: pausa maior que isso começa uma sequência nova
+    hidden const SEQ_MIN = 4;        // meias-voltas seguidas (2 reps) para a sequência valer
+    hidden const PAUSA_BOTAO = 1500; // ms sem contar depois de UP/DOWN
+    hidden const ANULA_BOTAO = 700;  // rep contada até esse tempo antes do botão = dedo indo no botão
 
     var giro = false;
     var extra = 0;
 
-    hidden var limiarMin = 0.08;  // m/s de velocidade
     // vetores com tipo declarado: nascem uma vez só e são reaproveitados a cada série
     hidden var iniciado as Boolean = false;
     hidden var lp as Array<Float> = [0.0, 0.0, 0.0] as Array<Float>;
@@ -33,6 +42,9 @@ class Contador {
     hidden var eixos as Array<Array<Float> > = [[0.0, 0.0, 1.0] as Array<Float>, [0.0, 0.0, 1.0] as Array<Float>] as Array<Array<Float> >;
     hidden var lados as Array<Number> = [0, 0] as Array<Number>;
     hidden var meias as Array<Number> = [0, 0] as Array<Number>;
+    hidden var seq as Array<Number> = [0, 0] as Array<Number>;        // meias-voltas da sequência atual
+    hidden var validas as Array<Number> = [0, 0] as Array<Number>;    // de sequências que valeram
+    hidden var intervalo as Array<Number> = [0, 0] as Array<Number>;  // ms entre as duas últimas
     hidden var ultimas as Array<Number> = [-1000, -1000] as Array<Number>;
     hidden var meios as Array<Float> = [0.0, 0.0] as Array<Float>;
     hidden var lims as Array<Float> = [1.0e9, 1.0e9] as Array<Float>;
@@ -43,6 +55,8 @@ class Contador {
     hidden var decidido = false;
     hidden var travado = false;
     hidden var quietoDesde = 0;
+    hidden var pausaAte = 0;
+    hidden var ultimaRep = -10000;
 
     function initialize() {
         reiniciar();
@@ -57,6 +71,9 @@ class Contador {
             eixos[c][0] = 0.0; eixos[c][1] = 0.0; eixos[c][2] = 1.0;
             lados[c] = 0;
             meias[c] = 0;
+            seq[c] = 0;
+            validas[c] = 0;
+            intervalo[c] = 0;
             ultimas[c] = -1000;
             meios[c] = 0.0;
             lims[c] = 1.0e9;  // não conta até a primeira análise da janela
@@ -70,20 +87,36 @@ class Contador {
         giro = false;
         extra = 0;
         quietoDesde = 0;
+        pausaAte = 0;
+        ultimaRep = -10000;
+    }
+
+    // Reps pelo sensor: só valem movimentos em ritmo; um movimento solto não conta
+    hidden function base() {
+        return decidido ? (validas[giro ? 1 : 0] + 1) / 2 : 0;
     }
 
     function reps() {
-        var m = meias[giro ? 1 : 0];
-        var r = (decidido ? (m + 1) / 2 : 0) + extra;
+        var r = base() + extra;
         return r < 0 ? 0 : r;
     }
 
     function ajustar(d) {
         extra += d;
-        var base = decidido ? (meias[giro ? 1 : 0] + 1) / 2 : 0;
-        if (base + extra < 0) {
-            extra = -base;
+        var b = base();
+        if (b + extra < 0) {
+            extra = -b;
         }
+    }
+
+    // UP/DOWN apertado: o dedo no botão mexe o pulso. Desfaz a rep que isso acabou de contar
+    // e fica um tempo sem contar.
+    function botao() {
+        if (t - ultimaRep < ANULA_BOTAO && reps() > 0) {
+            extra -= 1;
+        }
+        pausaAte = t + PAUSA_BOTAO;
+        ultimaRep = -10000;
     }
 
     // Uma amostra em m/s². Devolve true quando a contagem sobe.
@@ -138,6 +171,15 @@ class Contador {
             return false;
         }
 
+        // depois do botão: o tranco passa, a velocidade zera e os lados recomeçam
+        if (t < pausaAte) {
+            if (t + 40 >= pausaAte) {
+                vel[0] = 0.0; vel[1] = 0.0; vel[2] = 0.0;
+                lados[0] = 0; lados[1] = 0;
+            }
+            return false;
+        }
+
         var antes = reps();
         if (t - quietoDesde < 700) {
             meiaVolta(0);
@@ -148,7 +190,11 @@ class Contador {
             faixa(0);
             faixa(1);
         }
-        return reps() > antes;
+        var subiu = reps() > antes;
+        if (subiu) {
+            ultimaRep = t;
+        }
+        return subiu;
     }
 
     hidden function proj(buf as Array<Float>, k as Number, e as Array<Float>) as Float {
@@ -173,7 +219,7 @@ class Contador {
         }
         meios[c] = c == 1 ? (hi + lo) / 2.0 : 0.0;
         var lim = 0.35 * (c == 1 ? (hi - lo) / 2.0 : (hi > -lo ? hi : -lo));
-        var minimo = c == 1 ? 0.5 : limiarMin;
+        var minimo = c == 1 ? MIN_GIRO : MIN_VEL;
         lims[c] = lim < minimo ? minimo : lim;
     }
 
@@ -184,7 +230,18 @@ class Contador {
         var p = proj(c == 1 ? bufA : bufV, (cab + N - 1) % N, eixos[c]) - meios[c];
         var lim = lims[c];
         var novo = p > lim ? 1 : (p < -lim ? -1 : 0);
-        if (novo != 0 && novo != lados[c] && t - ultimas[c] > 300) {
+        if (novo != 0 && novo != lados[c] && t - ultimas[c] > INTERVALO) {
+            // pausa longa ou intervalo fora do ritmo (rep tem ida e volta parecidas;
+            // digitar e gesticular não): começa uma sequência nova
+            var dt = t - ultimas[c];
+            var r = intervalo[c] > 0 ? dt.toFloat() / intervalo[c] : 1.0;
+            seq[c] = (dt > RITMO || r < 0.4 || r > 2.5) ? 1 : seq[c] + 1;
+            intervalo[c] = dt;
+            if (seq[c] == SEQ_MIN) {
+                validas[c] += SEQ_MIN;
+            } else if (seq[c] > SEQ_MIN) {
+                validas[c] += 1;
+            }
             meias[c] += 1;
             lados[c] = novo;
             ultimas[c] = t;
@@ -213,7 +270,7 @@ class Contador {
             decidido = true;
         }
         // depois de ~2 reps o modo fica: senão a contagem pularia para o outro canal
-        if (decidido && meias[giro ? 1 : 0] >= 4) {
+        if (decidido && validas[giro ? 1 : 0] >= 4) {
             travado = true;
         }
         eixos[1] = alinhar(eA, eixos[1]);

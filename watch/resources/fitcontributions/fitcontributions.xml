@@ -1,8 +1,8 @@
 <!-- Como o Garmin Connect mostra os campos extras gravados em Treino.mc (ids 0 e 1). -->
 <resources>
     <fitContributions>
-        <fitField id="0" displayInChart="false" displayInActivityLaps="true" sortOrder="0" precision="0"
-            dataLabel="@Strings.CampoReps" unitLabel="@Strings.UnidadeReps" />
+        <fitField id="0" displayInChart="false" displayInActivitySummary="true" sortOrder="0" precision="0"
+            dataLabel="@Strings.CampoSeries" unitLabel="@Strings.UnidadeSeries" />
         <fitField id="1" displayInChart="false" displayInActivitySummary="true" sortOrder="1" precision="0"
             dataLabel="@Strings.CampoRepsTotal" unitLabel="@Strings.UnidadeReps" />
     </fitContributions>

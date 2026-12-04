@@ -1,6 +1,7 @@
 <strings>
     <string id="AppName">Carga</string>
-    <string id="CampoReps">Repetições</string>
+    <string id="CampoSeries">Séries</string>
+    <string id="UnidadeSeries">séries</string>
     <string id="CampoRepsTotal">Repetições no treino</string>
     <string id="UnidadeReps">reps</string>
 </strings>

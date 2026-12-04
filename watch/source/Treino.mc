@@ -16,8 +16,9 @@ enum Estado {
 }
 
 // O treino no relógio: grava uma atividade "Musculação" de verdade (tempo, FC e calorias
-// calculadas pela Garmin, com Body Battery e carga de treino), cada série vira uma volta
-// com o número de reps num campo extra, e o descanso avisa vibrando.
+// calculadas pela Garmin, com Body Battery e carga de treino), com séries e reps em campos
+// extras, e o descanso avisa vibrando. Sem voltas: cada volta fazia o relógio (e o Garmin
+// Connect no celular) anunciar "Volta 1, 50 s" a cada série.
 class Treino {
     var estado = PRONTO;
     var serie = 0;
@@ -28,7 +29,7 @@ class Treino {
     var contador;
 
     hidden var sessao;
-    hidden var campoReps;
+    hidden var campoSeries;
     hidden var campoTotal;
     hidden var tique;
     hidden var avisou = false;
@@ -53,8 +54,8 @@ class Treino {
             :sport => Activity.SPORT_TRAINING,
             :subSport => Activity.SUB_SPORT_STRENGTH_TRAINING
         });
-        campoReps = sessao.createField("reps", 0, FitContributor.DATA_TYPE_UINT16,
-            { :mesgType => FitContributor.MESG_TYPE_LAP, :units => "reps" });
+        campoSeries = sessao.createField("series", 0, FitContributor.DATA_TYPE_UINT16,
+            { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "séries" });
         campoTotal = sessao.createField("reps_total", 1, FitContributor.DATA_TYPE_UINT16,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :units => "reps" });
     }
@@ -77,7 +78,6 @@ class Treino {
             avisou = false;
             vibrar(1);
         } else {
-            fecharVolta();
             comecarSerie();
         }
         WatchUi.requestUpdate();
@@ -95,13 +95,6 @@ class Treino {
         repsTotal += repsUltima;
     }
 
-    // Uma volta = série + o descanso dela. Fecha só no próximo START (ou ao salvar),
-    // para que a correção feita no descanso (UP/DOWN) entre na volta certa.
-    hidden function fecharVolta() {
-        campoReps.setData(repsUltima);
-        sessao.addLap();
-    }
-
     // Reps do treino contando a série em andamento
     function repsAgora() {
         return estado == SERIE ? repsTotal + contador.reps() : repsTotal;
@@ -111,6 +104,7 @@ class Treino {
     function ajustarReps(d) {
         if (estado == SERIE) {
             contador.ajustar(d);
+            contador.botao(); // o dedo no botão mexe o pulso: não pode virar rep
         } else if (estado == DESCANSO) {
             var novo = repsUltima + d;
             if (novo < 0) {
@@ -204,7 +198,7 @@ class Treino {
         }
         encerrar();
         if (sessao != null) {
-            campoReps.setData(repsUltima); // a última volta fecha no save()
+            campoSeries.setData(serie);
             campoTotal.setData(repsTotal);
             sessao.save();
         }
