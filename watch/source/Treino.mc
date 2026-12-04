@@ -64,8 +64,7 @@ class Treino {
             avisou = false;
             vibrar(1);
         } else {
-            campoReps.setData(0);
-            sessao.addLap(); // fecha a volta do descanso
+            fecharVolta();
             comecarSerie();
         }
         WatchUi.requestUpdate();
@@ -81,6 +80,11 @@ class Treino {
     hidden function fecharSerie() {
         repsUltima = contador.reps();
         repsTotal += repsUltima;
+    }
+
+    // Uma volta = série + o descanso dela. Fecha só no próximo START (ou ao salvar),
+    // para que a correção feita no descanso (UP/DOWN) entre na volta certa.
+    hidden function fecharVolta() {
         campoReps.setData(repsUltima);
         sessao.addLap();
     }
@@ -143,6 +147,7 @@ class Treino {
         if (estado == SERIE) {
             fecharSerie();
         }
+        campoReps.setData(repsUltima); // a última volta fecha no save()
         campoTotal.setData(repsTotal);
         encerrar();
         sessao.save();
