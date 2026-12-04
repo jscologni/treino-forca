@@ -137,6 +137,19 @@ class Treino {
         return ms > 0 ? (ms + 999) / 1000 : 0; // arredonda para cima: 90 s começa em 1:30
     }
 
+    // Fração do descanso que ainda falta (1.0 = acabou de começar, 0.0 = acabou)
+    function progressoDescanso() as Float {
+        var total = descansoSeg * 1000;
+        var ms = descansoFim - System.getTimer();
+        if (ms <= 0) {
+            return 0.0;
+        }
+        if (ms >= total) {
+            return 1.0;
+        }
+        return ms.toFloat() / total;
+    }
+
     function aoSensor(d as Sensor.SensorData) as Void {
         if (estado != SERIE || d.accelerometerData == null) {
             return;
