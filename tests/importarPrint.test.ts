@@ -107,6 +107,30 @@ assert.equal(urls.length, 3)
 assert.ok(urls[2].includes('/models/gemini-3.5-flash:streamGenerateContent'))
 // sem nenhum modelo servindo: mensagem clara
 await assert.rejects(chamarGemini(img, 'k', 'p', (async (url: string) => url.includes('pageSize') ? new Response('{"models":[]}') : new Response('', { status: 404 })) as unknown as typeof fetch), /Não achei um modelo/)
+// chave sem cota grátis num modelo (429 "limit: 0"): passa para o próximo da lista
+const SEM_COTA = '{"error":{"code":429,"message":"Quota exceeded for metric: generate_content_free_tier_requests, limit: 0, model: gemini-x"}}'
+{
+  const chamados: string[] = []
+  let gerou = 0
+  const cota = (async (url: string) => {
+    if (url.includes('pageSize')) return new Response(JSON.stringify({ models: lista }))
+    chamados.push(url.split('/models/')[1].split(':')[0])
+    return ++gerou === 1 ? new Response(SEM_COTA, { status: 429 }) : sse(txt('{"ok":5}'))
+  }) as unknown as typeof fetch
+  const etapas3: string[] = []
+  assert.equal(await chamarGemini(img, 'k', 'p', cota, { progresso: (p) => etapas3.push(p.etapa) }), '{"ok":5}')
+  assert.equal(chamados.length, 2)
+  assert.notEqual(chamados[0], chamados[1], 'tentou outro modelo')
+  assert.ok(etapas3.includes('outro-modelo'))
+}
+{
+  // nenhum modelo com cota: explica e mostra o recado do Google; para em 4 modelos
+  let n = 0
+  const nenhum = (async (url: string) => url.includes('pageSize') ? new Response(JSON.stringify({ models: lista })) : (n++, new Response(SEM_COTA, { status: 429 }))) as unknown as typeof fetch
+  await assert.rejects(chamarGemini(img, 'k', 'p', nenhum), (e: Error) => /cota gratuita/.test(e.message) && /Google: “Quota exceeded/.test(e.message))
+  assert.ok(n >= 2 && n <= 4, `tentou ${n} modelos`)
+}
+assert.match(mensagemErro(500, '{"error":{"message":"Internal error"}}'), /instável.*Google: “Internal error”/)
 
 // ---------- modelo que recusa o ajuste de pensar: tenta de novo sem ele ----------
 const corpos: any[] = []

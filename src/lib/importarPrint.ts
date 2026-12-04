@@ -13,16 +13,18 @@ export const modeloGemini = () => { try { return localStorage.getItem(CHAVE_MODE
 const guardarModelo = (m: string) => { try { if (m === MODELO_PADRAO) localStorage.removeItem(CHAVE_MODELO); else localStorage.setItem(CHAVE_MODELO, m) } catch { /* sem armazenamento */ } }
 
 type ModeloApi = { name?: string; supportedGenerationMethods?: string[] }
-/** Da lista de modelos da API, o melhor para ler imagens: Flash estável, não-lite, versão mais alta. */
-export function escolherModelo(modelos: ModeloApi[]): string | null {
-  const ok = modelos
+/** Da lista de modelos da API, os que servem para ler imagens, do melhor para o pior:
+ *  Flash estável mais novo primeiro, depois os Lite, prévias por último. */
+export function escolherModelos(modelos: ModeloApi[]): string[] {
+  return modelos
     .filter((m) => m.supportedGenerationMethods?.includes('generateContent'))
     .map((m) => (m.name ?? '').replace(/^models\//, ''))
     .filter((n) => /^gemini-\d+(\.\d+)?-flash/.test(n) && !/tts|image|live|audio|embed|exp|thinking|robotics|computer|native/.test(n))
     .map((n) => ({ n, previa: /preview/.test(n) ? 1 : 0, lite: /lite/.test(n) ? 1 : 0, v: parseFloat(n.slice(7)) }))
     .sort((a, b) => a.previa - b.previa || a.lite - b.lite || b.v - a.v || a.n.length - b.n.length)
-  return ok[0]?.n ?? null
+    .map((x) => x.n)
 }
+export const escolherModelo = (modelos: ModeloApi[]): string | null => escolherModelos(modelos)[0] ?? null
 
 // ---------- chave da API ----------
 export const CHAVE_GEMINI = 'treino-forca-gemini-key'
@@ -157,8 +159,24 @@ export async function comprimir(arq: Blob, largura = 1280, qualidade = 0.82): Pr
 
 // ---------- chamada ----------
 
-/** Mensagem amigável para cada falha da API. */
+/** O que o Google escreveu no erro (para a pessoa poder me contar), curto. */
+export function detalheGoogle(corpo: string): string {
+  let m = ''
+  try { m = String((JSON.parse(corpo) as { error?: { message?: string } }).error?.message ?? '') } catch { /* não era JSON */ }
+  m = m.replace(/\s+/g, ' ').trim()
+  return m.length > 180 ? m.slice(0, 177) + '…' : m
+}
+
+/** 429 com "limit: 0": não é excesso de uso, é a chave sem cota grátis para aquele modelo. */
+export const semCotaGratis = (status: number, corpo: string) => status === 429 && /limit:\s*0\b|free_tier/i.test(corpo)
+
+/** Mensagem amigável para cada falha da API, com o recado do Google no fim. */
 export function mensagemErro(status: number, corpo: string): string {
+  const d = detalheGoogle(corpo)
+  return d ? `${mensagemBase(status, corpo)} (Google: “${d}”)` : mensagemBase(status, corpo)
+}
+function mensagemBase(status: number, corpo: string): string {
+  if (semCotaGratis(status, corpo)) return 'O Google não está dando cota gratuita para a sua chave nos modelos do Gemini (limite 0). Em aistudio.google.com, veja Uso e limites da chave; criar a chave num projeto novo ou ativar o faturamento resolve.'
   if (status === 400 && /API[_ ]KEY|api key/i.test(corpo)) return 'A chave da API do Gemini não é válida. Confira em Ajustes (copie de novo no AI Studio).'
   if (status === 401 || status === 403) return 'A chave da API do Gemini foi recusada. Gere outra no AI Studio e salve em Ajustes.'
   if (status === 429) return 'Limite gratuito do Gemini atingido por agora. Espere um minuto e tente de novo (ou amanhã, se foi o limite do dia).'
@@ -177,7 +195,7 @@ export const TEMPO_PARADO = 40_000
  *  includeThoughts faz o resumo do pensamento chegar aos poucos — sinal de que não travou. */
 export const pensarPouco = (modelo: string) => (/^gemini-2\./.test(modelo) ? { thinkingBudget: 0 } : { thinkingLevel: 'low', includeThoughts: true })
 
-export type Etapa = 'preparando' | 'enviando' | 'pensando' | 'recebendo' | 'de-novo'
+export type Etapa = 'preparando' | 'enviando' | 'pensando' | 'recebendo' | 'de-novo' | 'outro-modelo'
 export type Progresso = { etapa: Etapa; exercicios: number }
 type Pedaco = { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: { blockReason?: string } }
 type OpcoesChamada = {
@@ -259,14 +277,30 @@ export async function chamarGemini(imagens: Imagem[], chave: string, prompt: str
   }
 
   let modelo = modeloGemini()
+  const tentados = new Set([modelo])
+  let lista: string[] | null = null
+  /** Os outros modelos que a chave enxerga, do melhor para o pior (pergunta ao Google uma vez só). */
+  const proximo = async () => {
+    if (!lista) {
+      try {
+        const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: geral })
+        lista = l.ok ? escolherModelos(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : []
+      } catch (x) { if (geral.aborted) throw x; lista = [] }
+    }
+    return lista.find((m) => !tentados.has(m)) ?? null
+  }
+  // problema do modelo, não da chave: aposentado (404), sem cota/limite (429) ou sobrecarregado (5xx)
+  const trocaModelo = (r: Response) => r.status === 404 || r.status === 429 || r.status >= 500
   try {
     avisa({ etapa: 'enviando', exercicios: 0 })
     let res = await tentar(modelo, 'leve')
-    if (res instanceof Response && res.status === 404) {
-      // modelo aposentado: pergunta quais existem e tenta o Flash mais novo
-      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: geral })
-      const novo = l.ok ? escolherModelo(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : null
-      if (novo && novo !== modelo) { modelo = novo; res = await tentar(modelo, 'leve') }
+    while (res instanceof Response && trocaModelo(res) && tentados.size < 4) {
+      const novo = await proximo()
+      if (!novo) break
+      modelo = novo
+      tentados.add(novo)
+      avisa({ etapa: 'outro-modelo', exercicios: 0 })
+      res = await tentar(modelo, 'leve')
     }
     if (res === PAROU) {
       // travou calado: tenta de novo do jeito mais simples (sem nenhum ajuste)

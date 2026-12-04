@@ -14,6 +14,7 @@ const TEXTO_ETAPA: Record<Progresso['etapa'], (n: number) => string> = {
   pensando: () => 'O Gemini está lendo a ficha…',
   recebendo: (n) => (n ? `Chegando: ${n} exercício${n > 1 ? 's' : ''} até agora…` : 'Chegando a resposta…'),
   'de-novo': () => 'O Gemini travou calado. Tentando de novo de um jeito mais simples…',
+  'outro-modelo': () => 'Esse modelo do Gemini não atendeu. Tentando outro…',
 }
 
 /** Lê a ficha a partir de prints do app da academia (Gemini) e deixa revisar antes de salvar. */
