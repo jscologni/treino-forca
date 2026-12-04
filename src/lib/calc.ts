@@ -15,6 +15,34 @@ export const rm1 = (kg: number, reps: number) => (reps < 1 || reps > RM1_MAX || 
 export const validas = (it: Item) => it.series.filter((s) => s.feita && !s.aquec)
 export const volume = (it: Item) => validas(it).reduce((t, s) => t + s.kg * s.reps, 0)
 
+// ---------- rotinas: última vez e próxima sugerida ----------
+type RotinaRef = { id: string; nome: string }
+
+/** A sessão é desta rotina? Pelo id (sobrevive a renomear); treinos antigos, sem id, pelo nome. */
+export const daRotina = (s: Sessao, r: RotinaRef) => s.rotinaId === r.id || (!s.rotinaId && s.nome === r.nome)
+
+/** Última sessão da rotina (a de início mais recente), ou null. */
+export function ultimaDaRotina(sessoes: Sessao[], r: RotinaRef): Sessao | null {
+  let u: Sessao | null = null
+  for (const s of sessoes) if (daRotina(s, r) && (!u || s.inicio > u.inicio)) u = s
+  return u
+}
+
+/** Id da rotina que faz mais tempo que não é feita (nunca feita = 0). Empate: a primeira na ordem
+ *  circular logo depois da rotina feita mais recentemente (fez A, B e C nunca: B). Sem nenhum treino: a 1ª. */
+export function proximaRotina(rotinas: RotinaRef[], sessoes: Sessao[]): string | null {
+  if (!rotinas.length) return null
+  const ult = rotinas.map((r) => ultimaDaRotina(sessoes, r)?.inicio ?? 0)
+  const menor = Math.min(...ult)
+  let recente = -1
+  ult.forEach((t, i) => { if (t > 0 && (recente < 0 || t > ult[recente])) recente = i })
+  for (let k = 1; k <= rotinas.length; k++) {
+    const i = (recente + k) % rotinas.length
+    if (ult[i] === menor) return rotinas[i].id
+  }
+  return rotinas[0].id
+}
+
 /** Séries válidas da última vez que o exercício foi feito (sessões em ordem cronológica). */
 export function ultimaVez(sessoes: Sessao[], ex: string): Serie[] | null {
   for (let i = sessoes.length - 1; i >= 0; i--) {

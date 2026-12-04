@@ -27,12 +27,14 @@ class Treino {
     var descansoSeg = 90;
     var descansoFim = 0;
     var contador;
+    var pausado = false;
 
     hidden var sessao;
     hidden var campoSeries;
     hidden var campoTotal;
     hidden var tique;
     hidden var avisou = false;
+    hidden var descansoRestanteMs = 0;
     hidden var fechado = false;
     hidden var DESCANSOS as Array<Number> = [60, 90, 120, 150, 180] as Array<Number>;
 
@@ -65,11 +67,14 @@ class Treino {
         if (fechado) {
             return;
         }
+        if (pausado) {
+            retomar(); // START na pausa = continuar (como nos apps da Garmin)
+            return;
+        }
         if (estado == PRONTO) {
             criarSessao();
             sessao.start();
-            Sensor.registerSensorDataListener(method(:aoSensor),
-                { :period => 1, :accelerometer => { :enabled => true, :sampleRate => 25 } });
+            ligarAcelerometro();
             comecarSerie();
         } else if (estado == SERIE) {
             fecharSerie();
@@ -80,6 +85,48 @@ class Treino {
         } else {
             comecarSerie();
         }
+        WatchUi.requestUpdate();
+    }
+
+    hidden function ligarAcelerometro() {
+        Sensor.registerSensorDataListener(method(:aoSensor),
+            { :period => 1, :accelerometer => { :enabled => true, :sampleRate => 25 } });
+    }
+
+    // Pausa: para o cronômetro da atividade, congela o descanso e desliga o acelerômetro
+    // (economiza bateria e não conta rep no bebedouro). A série em andamento continua aberta.
+    function pausar() {
+        if (fechado || estado == PRONTO || pausado) {
+            return;
+        }
+        if (estado == DESCANSO) {
+            var ms = descansoFim - System.getTimer();
+            descansoRestanteMs = ms > 0 ? ms : 0;
+        }
+        Sensor.unregisterSensorDataListener();
+        if (sessao != null && sessao.isRecording()) {
+            sessao.stop();
+        }
+        pausado = true;
+        vibrar(1);
+        WatchUi.requestUpdate();
+    }
+
+    function retomar() {
+        if (fechado || !pausado) {
+            return;
+        }
+        if (sessao != null && !sessao.isRecording()) {
+            sessao.start();
+        }
+        ligarAcelerometro();
+        if (estado == DESCANSO) {
+            descansoFim = System.getTimer() + descansoRestanteMs;
+        } else if (estado == SERIE) {
+            contador.ignorar(); // as reps da série ficam; só não conta o tranco de voltar
+        }
+        pausado = false;
+        vibrar(1);
         WatchUi.requestUpdate();
     }
 
@@ -102,6 +149,9 @@ class Treino {
 
     // UP/DOWN: corrige as reps (na série atual ou na que acabou de terminar)
     function ajustarReps(d) {
+        if (pausado) {
+            return;
+        }
         if (estado == SERIE) {
             contador.ajustar(d);
             contador.botao(); // o dedo no botão mexe o pulso: não pode virar rep
@@ -122,19 +172,20 @@ class Treino {
         Application.Storage.setValue("descanso", descansoSeg);
         if (estado == DESCANSO) {
             descansoFim = System.getTimer() + descansoSeg * 1000;
+            descansoRestanteMs = descansoSeg * 1000;
             avisou = false;
         }
     }
 
     function faltaDescanso() {
-        var ms = descansoFim - System.getTimer();
+        var ms = pausado ? descansoRestanteMs : descansoFim - System.getTimer();
         return ms > 0 ? (ms + 999) / 1000 : 0; // arredonda para cima: 90 s começa em 1:30
     }
 
     // Fração do descanso que ainda falta (1.0 = acabou de começar, 0.0 = acabou)
     function progressoDescanso() as Float {
         var total = descansoSeg * 1000;
-        var ms = descansoFim - System.getTimer();
+        var ms = pausado ? descansoRestanteMs : descansoFim - System.getTimer();
         if (ms <= 0) {
             return 0.0;
         }
@@ -162,7 +213,7 @@ class Treino {
     }
 
     function aCadaSegundo() as Void {
-        if (estado == DESCANSO && !avisou && faltaDescanso() <= 0) {
+        if (estado == DESCANSO && !pausado && !avisou && faltaDescanso() <= 0) {
             avisou = true;
             vibrar(3);
         }

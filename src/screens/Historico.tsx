@@ -4,6 +4,7 @@ import { duracao, kg, recordes, rm1, RM1_MAX, validas, volume, type Sessao } fro
 import { confirmar } from '../lib/janela.ts'
 import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
 import { Sheet } from '../ui.tsx'
+import { CalendarioMes } from './Calendario.tsx'
 
 const data = (t: number) => new Date(t).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' })
 
@@ -54,27 +55,43 @@ export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void })
   )
 }
 
+/** Folha com o(s) treino(s) de um dia; com mais de um, dá para alternar. */
+export function FolhaDoDia({ dia, fechar, podeApagar }: { dia: Sessao[] | null; fechar: () => void; podeApagar?: boolean }) {
+  const [i, setI] = useState(0)
+  const s = dia?.[Math.min(i, dia.length - 1)] ?? null
+  const sair = () => { setI(0); fechar() }
+  return (
+    <Sheet aberto={!!s} fechar={sair} titulo={s ? `${s.nome} · ${data(s.inicio)}` : ''}>
+      {s && dia!.length > 1 && (
+        <div className="chips" role="tablist">
+          {dia!.map((x, j) => <button key={x.id} role="tab" aria-selected={x === s} className={'chip' + (x === s ? ' on' : '')} onClick={() => setI(j)}>{x.nome} · {new Date(x.inicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</button>)}
+        </div>
+      )}
+      {s && <DetalheSessao s={s} apagar={podeApagar ? () => { acoes.apagarSessao(s.id); sair() } : undefined} />}
+    </Sheet>
+  )
+}
+
 export function Historico() {
   const e = useEstado()
-  const [aberta, setAberta] = useState<Sessao | null>(null)
+  const [aberta, setAberta] = useState<Sessao[] | null>(null)
   const lista = [...e.sessoes].reverse()
   return (
     <main className="historico">
       <h1 className="titulo">Histórico</h1>
+      <CalendarioMes sessoes={e.sessoes} abrir={setAberta} />
       {!lista.length && <p className="nota">Nenhum treino salvo ainda.</p>}
       <ul className="lista-sessoes">
         {lista.map((s) => (
           <li key={s.id}>
-            <button onClick={() => setAberta(s)}>
+            <button onClick={() => setAberta([s])}>
               <b>{s.nome}</b>
               <small>{data(s.inicio)} · {duracao(s.fim! - s.inicio)} · {s.itens.reduce((t, it) => t + validas(it).length, 0)} séries · {kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))} kg{s.kcal ? ` · ${s.kcal} kcal` : ''}</small>
             </button>
           </li>
         ))}
       </ul>
-      <Sheet aberto={!!aberta} fechar={() => setAberta(null)} titulo={aberta ? `${aberta.nome} · ${data(aberta.inicio)}` : ''}>
-        {aberta && <DetalheSessao s={aberta} apagar={() => { acoes.apagarSessao(aberta.id); setAberta(null) }} />}
-      </Sheet>
+      <FolhaDoDia dia={aberta} fechar={() => setAberta(null)} podeApagar />
     </main>
   )
 }

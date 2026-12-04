@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { anilhas, calorias, fcEntre, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
+import { anilhas, calorias, fcEntre, fechar, iniciosDasSeries, proximaRotina, recordes, rm1, sugerir, ultimaDaRotina, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
 
 const P: Perfil = { peso: 80, idade: 30, sexo: 'M', descanso: 90 }
 const t0 = Date.UTC(2026, 11, 1, 18)
@@ -61,5 +61,21 @@ assert.deepEqual(anilhas(62.5), { out: [20, 1.25], sobra: 0 })
 assert.deepEqual(anilhas(100), { out: [25, 15], sobra: 0 })
 assert.deepEqual(anilhas(21), { out: [], sobra: 1 })
 assert.deepEqual(anilhas(15), { out: [], sobra: 0 })
+
+// ---------- próxima rotina ----------
+const A = { id: 'a', nome: 'A' }, B = { id: 'b', nome: 'B' }, C = { id: 'c', nome: 'C' }
+const ses = (r: { id?: string; nome: string }, dia: number): Sessao => ({ id: `${r.nome}${dia}`, nome: r.nome, rotinaId: r.id, inicio: t0 + dia * 864e5, fim: t0 + dia * 864e5 + 3600e3, itens: [], fc: null })
+assert.equal(proximaRotina([], []), null)
+assert.equal(proximaRotina([A, B, C], []), 'a', 'nenhum treino: a primeira')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1)]), 'b', 'fez A, B e C nunca: B')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2)]), 'c', 'rodízio A→B→C')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2), ses(C, 3)]), 'a', 'volta para a A')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2), ses(C, 3), ses(A, 4), ses(C, 5)]), 'b', 'a mais antiga (B) ganha mesmo fora da ordem')
+assert.equal(proximaRotina([A, B, C], [ses(C, 1)]), 'a', 'fez só a C: dá a volta e sugere A')
+assert.equal(proximaRotina([A, B, C], [ses(B, 2), ses(A, 1)]), 'c', 'ordem do histórico não importa, vale a data')
+// treino antigo sem rotinaId conta pelo nome; renomeada (com id) não confunde com outra de mesmo nome antigo
+assert.equal(ultimaDaRotina([ses({ nome: 'A' }, 3)], A)?.inicio, t0 + 3 * 864e5)
+assert.equal(ultimaDaRotina([ses({ id: 'x', nome: 'A' }, 3)], A), null)
+assert.equal(proximaRotina([A, B], [ses({ nome: 'A' }, 1)]), 'b')
 
 console.log('calc ok')

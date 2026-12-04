@@ -74,6 +74,12 @@ export class ContadorRelogio {
     if (this.base() + this.extra < 0) this.extra = -this.base()
   }
 
+  /** Voltando da pausa: o tranco de apertar START não pode virar rep (as reps feitas ficam). */
+  ignorar() {
+    this.pausaAte = this.t + ContadorRelogio.PAUSA_BOTAO
+    this.lados = [0, 0]
+  }
+
   /** UP/DOWN apertado: o dedo no botão mexe o pulso. Desfaz a rep que isso acabou de contar e
    *  fica um tempo sem contar. */
   botao() {

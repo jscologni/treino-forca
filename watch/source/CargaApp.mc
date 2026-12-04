@@ -5,7 +5,8 @@ import Toybox.WatchUi;
 // Botões do Forerunner 165:
 //   START      começa o treino / termina a série / começa a próxima
 //   UP / DOWN  +1 / −1 rep (na série atual ou na que acabou de terminar)
-//   BACK       menu: continuar, tempo de descanso, salvar, descartar
+//   BACK       menu: continuar, descanso, pausar/retomar, salvar, descartar
+//   (pausado: START retoma)
 //   segurar UP menu (o mesmo)
 // Toques e deslizes na tela são ignorados (suor e manga não mexem em nada).
 class CargaApp extends Application.AppBase {
@@ -79,6 +80,11 @@ class CargaDelegate extends WatchUi.BehaviorDelegate {
         m.addItem(new WatchUi.MenuItem("Continuar", null, :continuar, null));
         m.addItem(new WatchUi.MenuItem("Descanso", treino.descansoSeg + " s", :descanso, null));
         if (treino.estado != PRONTO) {
+            if (treino.pausado) {
+                m.addItem(new WatchUi.MenuItem("Retomar", null, :retomar, null));
+            } else {
+                m.addItem(new WatchUi.MenuItem("Pausar", "para o tempo", :pausar, null));
+            }
             m.addItem(new WatchUi.MenuItem("Salvar treino", treino.repsAgora() + " reps", :salvar, null));
             m.addItem(new WatchUi.MenuItem("Descartar", null, :descartar, null));
         }
@@ -111,6 +117,10 @@ class MenuDelegate extends WatchUi.Menu2InputDelegate {
         WatchUi.popView(WatchUi.SLIDE_DOWN);
         if (id == :salvar) {
             treino.salvar();
+        } else if (id == :pausar) {
+            treino.pausar();
+        } else if (id == :retomar) {
+            treino.retomar();
         }
     }
 }

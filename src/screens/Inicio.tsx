@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, CirclePlay, ImagePlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
-import { duracao, kg, volume } from '../lib/calc.ts'
+import { duracao, kg, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
 import { confirmar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, mudar, urlVideo, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
+import { CalendarioMes } from './Calendario.tsx'
+import { FolhaDoDia } from './Historico.tsx'
 import { ImportarPrint } from './ImportarPrint.tsx'
 
 export function Inicio() {
   const e = useEstado()
   const [editar, setEditar] = useState<Rotina | null>(null)
   const [importar, setImportar] = useState(false)
+  const [dia, setDia] = useState<Sessao[] | null>(null)
   const semana = Date.now() - 7 * 864e5
   const daSemana = e.sessoes.filter((s) => s.inicio >= semana)
   const comecar = (r: Rotina | null) => {
@@ -18,8 +21,8 @@ export function Inicio() {
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     acoes.comecar(r)
   }
-  // pelo id (sobrevive a renomear a rotina); treinos antigos, sem id, pelo nome
-  const ultimaDe = (r: Rotina) => e.sessoes.findLast((s) => (s.rotinaId ? s.rotinaId === r.id : s.nome === r.nome))
+  // a que faz mais tempo que não é feita ganha o destaque (a ordem dos cards não muda)
+  const sugerida = proximaRotina(e.rotinas, e.sessoes)
 
   return (
     <main className="inicio">
@@ -32,11 +35,12 @@ export function Inicio() {
 
       <h2 className="secao">Rotinas</h2>
       {e.rotinas.map((r) => {
-        const u = ultimaDe(r)
+        const u = ultimaDaRotina(e.sessoes, r)
+        const sug = r.id === sugerida && e.rotinas.length > 1
         return (
-          <article key={r.id} className="rotina">
-            <button className="rotina-play" onClick={() => comecar(r)} aria-label={`Começar ${r.nome}`}>
-              <b>{r.nome}</b>
+          <article key={r.id} className={'rotina' + (sug ? ' sugerida' : '')}>
+            <button className="rotina-play" onClick={() => comecar(r)} aria-label={`Começar ${r.nome}${sug ? ' (próximo treino sugerido)' : ''}`}>
+              <b>{r.nome}{sug && <span className="pilula-prox">Próximo</span>}</b>
               <small>{r.itens.map((x) => exercicio(e, x.ex).nome).join(' · ')}</small>
               <small className="quando">{u ? `Última: ${new Date(u.inicio).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} · ${duracao(u.fim! - u.inicio)}` : 'Ainda não feita'}</small>
             </button>
@@ -52,6 +56,9 @@ export function Inicio() {
         <button className="btn fantasma" onClick={() => comecar(null)}><Play size={18} /> Treino livre</button>
       </div>
       <button className="btn fantasma" onClick={() => setImportar(true)}><ImagePlus size={18} /> Importar print da ficha</button>
+
+      <CalendarioMes sessoes={e.sessoes} abrir={setDia} />
+      <FolhaDoDia dia={dia} fechar={() => setDia(null)} />
 
       <Sheet aberto={!!editar} fechar={() => setEditar(null)} titulo={editar?.nome ? 'Editar rotina' : 'Nova rotina'}>
         {editar && <EditarRotina inicial={editar} fechar={() => setEditar(null)} />}

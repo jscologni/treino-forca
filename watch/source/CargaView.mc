@@ -2,6 +2,7 @@ import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Sensor;
+import Toybox.UserProfile;
 import Toybox.WatchUi;
 
 // Tela do relógio, no jeito dos apps esportivos da Garmin:
@@ -20,10 +21,38 @@ class CargaView extends WatchUi.View {
     hidden const ROTULO = 0x8E939E;
     hidden const VOLT = 0xD7FF3A;
     hidden const FC = 0xFF5577;
+    hidden const AMBAR = 0xFFB547; // pausa
+    hidden const CLARO = 0xC9CDD4; // dica da pausa
+    // cores das zonas de FC (1 cinza, 2 azul, 3 verde, 4 laranja, 5 rosa)
+    hidden const Z1 = 0x9A9EA6;
+    hidden const Z2 = 0x3B9EFF;
+    hidden const Z3 = 0x3AD76A;
+    hidden const Z4 = 0xFF9F43;
+
+    // limites das zonas do usuário (mín. Z1, máx. Z1..Z5), como em Configurações do usuário
+    hidden var zonas as Array<Number> = [95, 114, 133, 152, 171, 190] as Array<Number>;
 
     function initialize(t) {
         View.initialize();
         treino = t;
+        var z = UserProfile.getHeartRateZones(UserProfile.HR_ZONE_SPORT_GENERIC);
+        if (z != null && z.size() >= 6) {
+            zonas = z;
+        }
+    }
+
+    // cor da FC pela zona do usuário; sem leitura fica cinza
+    hidden function corZonaFC(bpm) as Number {
+        if (bpm == null || bpm <= zonas[1]) {
+            return Z1;
+        } else if (bpm <= zonas[2]) {
+            return Z2;
+        } else if (bpm <= zonas[3]) {
+            return Z3;
+        } else if (bpm <= zonas[4]) {
+            return Z4;
+        }
+        return FC;
     }
 
     function onUpdate(dc as Graphics.Dc) as Void {
@@ -45,19 +74,20 @@ class CargaView extends WatchUi.View {
             bpm = (s != null) ? s.heartRate : null;
         }
         var fcTxt = bpm == null ? "--" : bpm.toString();
+        var cor = corZonaFC(bpm);
 
         if (treino.estado == PRONTO) {
-            telaPronto(dc, w, h, fcTxt);
+            telaPronto(dc, w, h, fcTxt, cor);
         } else if (treino.estado == SERIE) {
-            telaSerie(dc, w, h, ms, kcal, fcTxt);
+            telaSerie(dc, w, h, ms, kcal, fcTxt, cor);
         } else {
-            telaDescanso(dc, w, h, ms, kcal, fcTxt);
+            telaDescanso(dc, w, h, ms, kcal, fcTxt, cor);
         }
     }
 
     // ---------- telas ----------
 
-    hidden function telaPronto(dc, w, h, fcTxt) {
+    hidden function telaPronto(dc, w, h, fcTxt, cor) {
         var cx = w / 2;
         // trilha discreta + arco curto apontando para o botão START (2 horas)
         aro(dc, w, h, SUPERFICIE, 4);
@@ -79,7 +109,7 @@ class CargaView extends WatchUi.View {
         dc.setColor(SUPERFICIE, SUPERFICIE);
         dc.fillRoundedRectangle(cx - pw / 2, y - ph / 2, pw, ph, ph / 2);
         var x = cx - total / 2;
-        coracao(dc, x + 2 * r, y, r);
+        coracao(dc, x + 2 * r, y, r, cor);
         x += 4 * r + vao;
         dc.setColor(BRANCO, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x, y, fNum, fcTxt, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -91,11 +121,16 @@ class CargaView extends WatchUi.View {
         texto(dc, cx, h * 0.82, Graphics.FONT_XTINY, "Descanso: " + treino.descansoSeg + "s", ROTULO);
     }
 
-    hidden function telaSerie(dc, w, h, ms, kcal, fcTxt) {
+    hidden function telaSerie(dc, w, h, ms, kcal, fcTxt, cor) {
         var cx = w / 2;
-        aro(dc, w, h, VOLT, 4); // aro contínuo = série ativa
+        var pausa = treino.pausado;
+        aro(dc, w, h, pausa ? AMBAR : VOLT, 4); // aro contínuo = série ativa (âmbar = pausada)
 
-        pilula(dc, cx, h * 0.15, "SÉRIE " + treino.serie, VOLT, PRETO);
+        if (pausa) {
+            pilula(dc, cx, h * 0.15, "PAUSADO", AMBAR, PRETO);
+        } else {
+            pilula(dc, cx, h * 0.15, "SÉRIE " + treino.serie, VOLT, PRETO);
+        }
         texto(dc, cx, h * 0.24, Graphics.FONT_XTINY, relogio(ms / 1000), ROTULO);
 
         // métrica herói: FC, com coração à esquerda e "bpm" à direita do número
@@ -104,8 +139,8 @@ class CargaView extends WatchUi.View {
         var numW = dc.getTextWidthInPixels(fcTxt, fNum);
         var vao = (w * 0.025).toNumber();
         var r = raioCoracao(h);
-        texto(dc, cx, y, fNum, fcTxt, BRANCO);
-        coracao(dc, cx - numW / 2 - vao - 2 * r, y, r);
+        texto(dc, cx, y, fNum, fcTxt, cor); // número na cor da zona ("--" fica cinza)
+        coracao(dc, cx - numW / 2 - vao - 2 * r, y, r, cor);
         dc.setColor(ROTULO, Graphics.COLOR_TRANSPARENT);
         dc.drawText(cx + numW / 2 + vao, y + dc.getFontHeight(fNum) * 0.18, Graphics.FONT_XTINY, "bpm",
             Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
@@ -117,13 +152,19 @@ class CargaView extends WatchUi.View {
         texto(dc, cx + col, h * 0.64, Graphics.FONT_XTINY, "KCAL", ROTULO);
         texto(dc, cx + col, h * 0.73, Graphics.FONT_MEDIUM, kcal.toString(), BRANCO);
 
-        texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "total: " + treino.repsAgora() + " reps", ROTULO);
+        if (pausa) {
+            texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "START retoma", CLARO);
+        } else {
+            texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "total: " + treino.repsAgora() + " reps", ROTULO);
+        }
     }
 
-    hidden function telaDescanso(dc, w, h, ms, kcal, fcTxt) {
+    hidden function telaDescanso(dc, w, h, ms, kcal, fcTxt, cor) {
         var cx = w / 2;
         var falta = treino.faltaDescanso();
-        var acabou = falta <= 0;
+        var pausa = treino.pausado;
+        var acabou = falta <= 0 && !pausa;
+        var tinta = pausa ? AMBAR : VOLT;
 
         // anel: trilha + progresso que esvazia no sentido horário a partir das 12h
         aro(dc, w, h, SUPERFICIE, 8);
@@ -131,13 +172,17 @@ class CargaView extends WatchUi.View {
         if (acabou) {
             aro(dc, w, h, FC, 8);
         } else if (p >= 0.997) {
-            aro(dc, w, h, VOLT, 8);
+            aro(dc, w, h, tinta, 8);
         } else if (p > 0.003) {
             var fim = ((90 - p * 360).toNumber() + 720) % 360;
-            arco(dc, w, h, VOLT, 8, Graphics.ARC_CLOCKWISE, 90, fim);
+            arco(dc, w, h, tinta, 8, Graphics.ARC_CLOCKWISE, 90, fim);
+        } else if (pausa) {
+            aro(dc, w, h, AMBAR, 8);
         }
 
-        if (acabou) {
+        if (pausa) {
+            pilula(dc, cx, h * 0.15, "PAUSADO", AMBAR, PRETO);
+        } else if (acabou) {
             pilula(dc, cx, h * 0.15, "BORA!", FC, PRETO);
         } else {
             pilula(dc, cx, h * 0.15, "DESCANSO", SUPERFICIE, VOLT);
@@ -145,7 +190,7 @@ class CargaView extends WatchUi.View {
         texto(dc, cx, h * 0.24, Graphics.FONT_XTINY, relogio(ms / 1000), ROTULO);
 
         // métrica herói: contagem regressiva
-        texto(dc, cx, h * 0.43, Graphics.FONT_NUMBER_HOT, relogio(falta), acabou ? FC : VOLT);
+        texto(dc, cx, h * 0.43, Graphics.FONT_NUMBER_HOT, relogio(falta), acabou ? FC : tinta);
 
         grade(dc, w, h);
         var col = w * 0.19;
@@ -156,13 +201,17 @@ class CargaView extends WatchUi.View {
         var vao = (w * 0.015).toNumber();
         var vw = dc.getTextWidthInPixels(fcTxt, fVal);
         var x = cx - col - (4 * r + vao + vw) / 2;
-        coracao(dc, x + 2 * r, h * 0.73, r);
+        coracao(dc, x + 2 * r, h * 0.73, r, cor);
         dc.setColor(BRANCO, Graphics.COLOR_TRANSPARENT);
         dc.drawText(x + 4 * r + vao, h * 0.73, fVal, fcTxt, Graphics.TEXT_JUSTIFY_LEFT | Graphics.TEXT_JUSTIFY_VCENTER);
         texto(dc, cx + col, h * 0.64, Graphics.FONT_XTINY, "KCAL", ROTULO);
         texto(dc, cx + col, h * 0.73, fVal, kcal.toString(), BRANCO);
 
-        texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "última: " + treino.repsUltima + " reps", ROTULO);
+        if (pausa) {
+            texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "START retoma", CLARO);
+        } else {
+            texto(dc, cx, h * 0.88, Graphics.FONT_XTINY, "última: " + treino.repsUltima + " reps", ROTULO);
+        }
     }
 
     // ---------- peças ----------
@@ -203,10 +252,10 @@ class CargaView extends WatchUi.View {
     }
 
     // coração de primitivas: dois círculos + triângulo; (x, y) = centro, largura 4r
-    hidden function coracao(dc, x, y, r) {
+    hidden function coracao(dc, x, y, r, cor) {
         x = x.toNumber();
         y = y.toNumber();
-        dc.setColor(FC, FC);
+        dc.setColor(cor, cor);
         dc.fillCircle(x - r, y - r / 2, r);
         dc.fillCircle(x + r, y - r / 2, r);
         dc.fillPolygon([[x - 2 * r, y - r / 2], [x + 2 * r, y - r / 2], [x, y + (r * 3) / 2 + 1]] as Array<Graphics.Point2D>);

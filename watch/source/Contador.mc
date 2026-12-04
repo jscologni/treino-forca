@@ -109,6 +109,13 @@ class Contador {
         }
     }
 
+    // Voltando da pausa: o tranco de apertar START não pode virar rep (as reps feitas ficam)
+    function ignorar() {
+        pausaAte = t + PAUSA_BOTAO;
+        lados[0] = 0;
+        lados[1] = 0;
+    }
+
     // UP/DOWN apertado: o dedo no botão mexe o pulso. Desfaz a rep que isso acabou de contar
     // e fica um tempo sem contar.
     function botao() {

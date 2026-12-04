@@ -213,3 +213,23 @@ a.icone { text-decoration: none; }
 .ajuda { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 .ajuda summary { cursor: pointer; color: var(--volt); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
 .ajuda[open] { gap: 10px; }
+
+/* próximo treino sugerido (a ordem dos cards não muda) */
+.rotina.sugerida { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--volt) 55%, transparent); }
+.pilula-prox { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; vertical-align: 3px; background: color-mix(in srgb, var(--volt) 16%, transparent); color: var(--volt); font: 700 12px/1.4 var(--texto); text-transform: uppercase; letter-spacing: .6px; }
+
+/* calendário do mês */
+.calendario { background: var(--card); border-radius: 14px; padding: 8px 10px 12px; }
+.calendario header { display: flex; align-items: center; justify-content: space-between; }
+.calendario header div { display: flex; flex-direction: column; align-items: center; }
+.calendario header b { font: 700 19px/1.1 var(--titulo); text-transform: uppercase; letter-spacing: .5px; }
+.calendario header small { color: var(--apagado); font-size: 12px; }
+.calendario header .icone:disabled { opacity: .25; }
+.cal-grade { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin-top: 6px; }
+.cal-sem { text-align: center; font-size: 11px; color: var(--apagado); letter-spacing: 1px; padding-bottom: 2px; }
+.cal-dia { position: relative; display: grid; place-items: center; aspect-ratio: 1; max-height: 44px; width: 100%; margin: 0 auto; border-radius: 10px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--giz); }
+.cal-dia.futuro { color: var(--apagado); opacity: .45; }
+.cal-dia.hoje { box-shadow: inset 0 0 0 1.5px var(--apagado); }
+.cal-dia.feito { background: var(--volt); color: var(--sobre-volt); font-weight: 700; }
+.cal-dia.feito.hoje { box-shadow: inset 0 0 0 2px var(--sobre-volt); }
+.cal-mais { position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--sobre-volt); }
