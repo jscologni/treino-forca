@@ -53,23 +53,34 @@ assert.match(mensagemErro(503, ''), /instável/)
 // ---------- chamada (fetch falso: nada sai da máquina) ----------
 const img = [{ mime: 'image/jpeg', dados: 'AAAA' }]
 const resp = (status: number, corpo: unknown) => (async () => new Response(typeof corpo === 'string' ? corpo : JSON.stringify(corpo), { status })) as unknown as typeof fetch
+/** Resposta em streaming (SSE), um evento por pedaço, como a API manda. */
+const sse = (...pedacos: unknown[]) => new Response(pedacos.map((x) => `data: ${JSON.stringify(x)}\r\n\r\n`).join(''), { status: 200, headers: { 'Content-Type': 'text/event-stream' } })
+const txt = (t: string, extra: object = {}) => ({ candidates: [{ content: { parts: [{ text: t }] }, ...extra }] })
+const vivo = setInterval(() => {}, 1000) // no Node os timers do AbortSignal não seguram o processo aberto sozinhos
+
 await assert.rejects(chamarGemini(img, '', 'p', resp(200, {})), /Falta a chave/)
 await assert.rejects(chamarGemini(img, 'k', 'p', resp(429, '')), /Limite gratuito/)
 await assert.rejects(chamarGemini(img, 'k', 'p', (async () => { throw new TypeError('Failed to fetch') }) as unknown as typeof fetch), /Sem internet/)
-await assert.rejects(chamarGemini(img, 'k', 'p', resp(200, { candidates: [{ finishReason: 'SAFETY' }] })), /recusou/)
+await assert.rejects(chamarGemini(img, 'k', 'p', (async () => sse({ promptFeedback: { blockReason: 'SAFETY' } })) as unknown as typeof fetch), /recusou/)
 let pedido: { url: string; init: RequestInit } | null = null
+const etapas: string[] = []
 const ok = (async (url: string, init: RequestInit) => {
   pedido = { url, init }
-  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"nome":"A","itens":[]}' }] } }] }), { status: 200 })
+  // pedaços cortados no meio de propósito + resumo do "pensamento" que não entra no texto
+  return sse({ candidates: [{ content: { parts: [{ text: 'olhando a ficha', thought: true }] } }] }, txt('{"nome":"A","itens":[{"nomeOriginal":"X"},'), txt('{"nomeOriginal":"Y"}]}', { finishReason: 'STOP' }))
 }) as unknown as typeof fetch
-assert.equal(await chamarGemini(img, ' minha-chave ', 'p', ok), '{"nome":"A","itens":[]}')
+assert.equal(await chamarGemini(img, ' minha-chave ', 'p', ok, { progresso: (p) => etapas.push(`${p.etapa}:${p.exercicios}`) }), '{"nome":"A","itens":[{"nomeOriginal":"X"},{"nomeOriginal":"Y"}]}')
+assert.deepEqual([...new Set(etapas)], ['enviando:0', 'pensando:0', 'recebendo:1', 'recebendo:2'], 'mostra o progresso')
 const enviado = pedido as unknown as { url: string; init: RequestInit }
 assert.ok(!enviado.url.includes('minha-chave'), 'a chave não vai na URL')
 assert.equal((enviado.init.headers as Record<string, string>)['x-goog-api-key'], 'minha-chave')
+assert.ok(enviado.url.endsWith('/models/gemini-flash-latest:streamGenerateContent?alt=sse'))
 const body = JSON.parse(String(enviado.init.body))
 assert.equal(body.contents[0].parts[1].inline_data.mime_type, 'image/jpeg')
-assert.equal(body.generationConfig.responseMimeType, 'application/json')
-assert.ok(enviado.url.includes('/models/gemini-flash-latest:generateContent'))
+assert.equal(body.generationConfig.responseSchema, undefined, 'sem esquema: esquema + pensar trava o Gemini 3.5')
+assert.equal(body.generationConfig.responseMimeType, undefined)
+assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'low', includeThoughts: true }, 'apelido atual = geração 3+')
+assert.deepEqual(pensarPouco('gemini-2.5-flash-lite'), { thinkingBudget: 0 })
 
 // ---------- modelo aposentado (404): escolhe outro pela lista da API ----------
 const lista = [
@@ -89,39 +100,52 @@ const aposentado = (async (url: string, init: RequestInit) => {
   assert.equal((init.headers as Record<string, string>)['x-goog-api-key'], 'k')
   if (url.endsWith('/models?pageSize=1000')) return new Response(JSON.stringify({ models: lista }), { status: 200 })
   if (url.includes('gemini-flash-latest')) return new Response('{"error":{"code":404}}', { status: 404 })
-  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":1}' }] } }] }), { status: 200 })
+  return sse(txt('{"ok":1}'))
 }) as unknown as typeof fetch
 assert.equal(await chamarGemini(img, 'k', 'p', aposentado), '{"ok":1}')
 assert.equal(urls.length, 3)
-assert.ok(urls[2].includes('/models/gemini-3.5-flash:generateContent'))
-// ---------- "pensar" pouco, tempo-limite, cancelar, nova tentativa ----------
-assert.deepEqual(body.generationConfig.thinkingConfig, { thinkingLevel: 'low' }, 'apelido atual = geração 3+')
-assert.deepEqual(pensarPouco('gemini-2.5-flash-lite'), { thinkingBudget: 0 })
-// modelo que recusa o ajuste de pensar: tenta de novo sem ele
+assert.ok(urls[2].includes('/models/gemini-3.5-flash:streamGenerateContent'))
+// sem nenhum modelo servindo: mensagem clara
+await assert.rejects(chamarGemini(img, 'k', 'p', (async (url: string) => url.includes('pageSize') ? new Response('{"models":[]}') : new Response('', { status: 404 })) as unknown as typeof fetch), /Não achei um modelo/)
+
+// ---------- modelo que recusa o ajuste de pensar: tenta de novo sem ele ----------
 const corpos: any[] = []
 const semPensar = (async (_u: string, init: RequestInit) => {
   const b = JSON.parse(String(init.body)); corpos.push(b)
-  if (b.generationConfig.thinkingConfig) return new Response('{"error":{"message":"thinking_level is not supported"}}', { status: 400 })
-  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'pensei', thought: true }, { text: '{"ok":2}' }] } }] }), { status: 200 })
+  if (b.generationConfig?.thinkingConfig) return new Response('{"error":{"message":"thinking_level is not supported"}}', { status: 400 })
+  return sse(txt('{"ok":2}'))
 }) as unknown as typeof fetch
-assert.equal(await chamarGemini(img, 'k', 'p', semPensar), '{"ok":2}', 'ignora as partes de "pensamento"')
+assert.equal(await chamarGemini(img, 'k', 'p', semPensar), '{"ok":2}')
 assert.equal(corpos.length, 2)
 // 503 passageiro: segunda tentativa
 let n503 = 0
-const sobrecarga = (async () => (++n503 === 1 ? new Response('', { status: 503 }) : new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"ok":3}' }] } }] }), { status: 200 }))) as unknown as typeof fetch
+const sobrecarga = (async () => (++n503 === 1 ? new Response('', { status: 503 }) : sse(txt('{"ok":3}')))) as unknown as typeof fetch
 assert.equal(await chamarGemini(img, 'k', 'p', sobrecarga, { esperar: async () => {} }), '{"ok":3}')
-// Gemini que nunca responde: para no tempo-limite e avisa
-const travado = ((_u: string, init: RequestInit) => new Promise((_ok, falha) => init.signal!.addEventListener('abort', () => falha(init.signal!.reason)))) as unknown as typeof fetch
-const vivo = setInterval(() => {}, 1000) // no Node o AbortSignal.timeout não segura o processo aberto sozinho
-await assert.rejects(chamarGemini(img, 'k', 'p', travado, { limite: 50 }), /demorou demais/)
+await assert.rejects(chamarGemini(img, 'k', 'p', (async () => sse({ candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '...', thought: true }] } }] })) as unknown as typeof fetch), /cortada/)
+
+// ---------- Gemini mudo (o defeito real): o vigia percebe e tenta do jeito simples ----------
+const mudo = (init: RequestInit) => new Promise<Response>((_ok, falha) => init.signal!.addEventListener('abort', () => falha(init.signal!.reason)))
+const jeitos: string[] = []
+const travaNoLeve = (async (_u: string, init: RequestInit) => {
+  const b = JSON.parse(String(init.body))
+  jeitos.push(b.generationConfig ? 'leve' : 'simples')
+  return b.generationConfig ? mudo(init) : sse(txt('{"ok":4}'))
+}) as unknown as typeof fetch
+const etapas2: string[] = []
+assert.equal(await chamarGemini(img, 'k', 'p', travaNoLeve, { parado: 30, progresso: (p) => etapas2.push(p.etapa) }), '{"ok":4}')
+assert.deepEqual(jeitos, ['leve', 'simples'])
+assert.ok(etapas2.includes('de-novo'))
+// resposta que começa e depois para no meio: também conta como travada
+const paraNoMeio = (async (_u: string, init: RequestInit) => new Response(new ReadableStream({
+  start(c) { c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(txt('{"nome":'))}\n\n`)); init.signal!.addEventListener('abort', () => c.error(init.signal!.reason)) },
+}), { status: 200 })) as unknown as typeof fetch
+await assert.rejects(chamarGemini(img, 'k', 'p', paraNoMeio, { parado: 30 }), /sem responder \(duas vezes\)/)
+// tempo total e cancelar
+await assert.rejects(chamarGemini(img, 'k', 'p', ((_u: string, i: RequestInit) => mudo(i)) as unknown as typeof fetch, { limite: 50, parado: 5000 }), /demorou demais/)
 const ctl = new AbortController()
 setTimeout(() => ctl.abort(), 20)
-await assert.rejects(chamarGemini(img, 'k', 'p', travado, { limite: 5000, cancelar: ctl.signal }), /cancelada/)
+await assert.rejects(chamarGemini(img, 'k', 'p', ((_u: string, i: RequestInit) => mudo(i)) as unknown as typeof fetch, { cancelar: ctl.signal }), /cancelada/)
 clearInterval(vivo)
-await assert.rejects(chamarGemini(img, 'k', 'p', resp(200, { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: '...', thought: true }] } }] })), /cortada/)
-
-// sem nenhum modelo servindo: mensagem clara
-await assert.rejects(chamarGemini(img, 'k', 'p', (async (url: string) => url.includes('pageSize') ? new Response('{"models":[]}') : new Response('', { status: 404 })) as unknown as typeof fetch), /Não achei um modelo/)
 
 // ---------- salvar a rotina importada (store com localStorage de mentira) ----------
 const mem = new Map<string, string>()

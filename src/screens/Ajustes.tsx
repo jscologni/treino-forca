@@ -105,6 +105,7 @@ export function Ajustes() {
         try { importar(await f.text()); avisar('Treinos, rotinas e ajustes do arquivo já estão no app.', { titulo: 'Backup importado', tom: 'ok' }) } catch (err) { avisar((err as Error).message, { titulo: 'Não deu para importar', tom: 'erro' }) }
       }} />
       <p className="nota">{e.sessoes.length} treinos salvos · {e.rotinas.length} rotinas · {e.meus.length} exercícios criados por você</p>
+      <p className="nota">Versão de {__VERSAO__}</p>
     </main>
   )
 }

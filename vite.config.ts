@@ -6,12 +6,14 @@ const BASE = '/treino-forca/'
 
 export default defineConfig({
   base: BASE,
+  // aparece em Ajustes: dá para saber se o celular já pegou a versão nova
+  define: { __VERSAO__: JSON.stringify(new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })) },
   // a pasta tem acento ("Área de Trabalho"); o atalho curto do Windows confunde a checagem de caminho do Vite
   server: { fs: { strict: false } },
   plugins: [
     react(),
     VitePWA({
-      registerType: 'autoUpdate',
+      registerType: 'prompt', // pergunta antes de atualizar (não recarrega no meio do treino)
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Carga · treino de força',

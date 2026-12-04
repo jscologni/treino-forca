@@ -51,33 +51,6 @@ export type TreinoExtraido = {
 }
 export type TreinoRevisado = { nome: string; itens: ItemImportado[] }
 
-/** Esquema de resposta (o Gemini devolve JSON já nesse formato). */
-const ESQUEMA = {
-  type: 'OBJECT',
-  properties: {
-    nome: { type: 'STRING' },
-    itens: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          exId: { type: 'STRING', nullable: true },
-          nomeOriginal: { type: 'STRING' },
-          grupo: { type: 'STRING', enum: GRUPOS },
-          equip: { type: 'STRING', enum: EQUIPS },
-          series: { type: 'INTEGER' },
-          repMin: { type: 'INTEGER' },
-          repMax: { type: 'INTEGER' },
-          descanso: { type: 'INTEGER' },
-          nota: { type: 'STRING', nullable: true },
-        },
-        required: ['nomeOriginal', 'series', 'repMin', 'repMax'],
-      },
-    },
-  },
-  required: ['nome', 'itens'],
-}
-
 export function montarPrompt(lista: Exercicio[], descansoPadrao: number): string {
   const base = lista.map((x) => `${x.id}: ${x.nome} (${x.grupo}, ${x.equip})`).join('\n')
   return `Você recebe prints de uma ficha de treino de musculação (app de academia brasileira).
@@ -93,6 +66,9 @@ Para cada exercício:
 - nota: observações do professor (cadência, drop-set, bi-set, regulagem do banco, pegada…), ou null.
 nome: o nome da ficha/treino (ex.: "Treino A – Peito e Tríceps"); se não houver, invente um curto pelo grupo principal.
 Ignore aquecimento em esteira/bike e alongamentos.
+
+Responda SOMENTE com o JSON, sem texto antes ou depois, neste formato:
+{"nome":"Treino A – Peito","itens":[{"nomeOriginal":"Supino Reto","exId":"supino-reto","grupo":"Peito","equip":"Barra","series":4,"repMin":8,"repMax":12,"descanso":90,"nota":null}]}
 
 BASE (id: nome (grupo, equipamento)):
 ${base}`
@@ -192,68 +168,134 @@ export function mensagemErro(status: number, corpo: string): string {
   return `O Gemini não aceitou o pedido (erro ${status}). Tente de novo.`
 }
 
-/** Quanto esperar o Gemini antes de desistir e avisar. */
-export const TEMPO_LIMITE = 90_000
+/** Tempo máximo da leitura inteira. */
+export const TEMPO_LIMITE = 120_000
+/** Sem chegar nenhum pedaço da resposta por esse tempo = travou (o Gemini às vezes fica mudo). */
+export const TEMPO_PARADO = 40_000
 
-/** "Pensar" não ajuda a ler uma ficha e só demora: pede o mínimo. Cada geração usa um campo diferente. */
-export const pensarPouco = (modelo: string) => (/^gemini-2\./.test(modelo) ? { thinkingBudget: 0 } : { thinkingLevel: 'low' })
+/** "Pensar" não ajuda a ler uma ficha e só demora: pede o mínimo. Cada geração usa um campo diferente.
+ *  includeThoughts faz o resumo do pensamento chegar aos poucos — sinal de que não travou. */
+export const pensarPouco = (modelo: string) => (/^gemini-2\./.test(modelo) ? { thinkingBudget: 0 } : { thinkingLevel: 'low', includeThoughts: true })
 
-type RespostaApi = { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: { blockReason?: string } }
-type OpcoesChamada = { cancelar?: AbortSignal; limite?: number; esperar?: (ms: number) => Promise<void> }
+export type Etapa = 'preparando' | 'enviando' | 'pensando' | 'recebendo' | 'de-novo'
+export type Progresso = { etapa: Etapa; exercicios: number }
+type Pedaco = { candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string; thought?: boolean }> } }>; promptFeedback?: { blockReason?: string } }
+type OpcoesChamada = {
+  cancelar?: AbortSignal; limite?: number; parado?: number
+  esperar?: (ms: number) => Promise<void>
+  progresso?: (p: Progresso) => void
+}
+/** Jeito de pedir: 1º com "pensar pouco"; se travar, 2º sem nenhum ajuste (o mais simples que existe). */
+type Jeito = 'leve' | 'simples'
+const PAROU = 'parou'
+
+/** Lê a resposta em streaming (SSE) e junta o texto, sem as partes de "pensamento". */
+async function lerFluxo(r: Response, vivo: () => void, aoTexto: (t: string) => void, aoPensar: () => void) {
+  if (!r.body) throw new Error('sem corpo')
+  const leitor = r.body.getReader()
+  const dec = new TextDecoder()
+  let buf = '', texto = '', fim: string | undefined, bloqueio: string | undefined
+  const linha = (l: string) => {
+    l = l.trim()
+    if (!l.startsWith('data:')) return
+    let j: Pedaco
+    try { j = JSON.parse(l.slice(5)) } catch { return }
+    const c = j.candidates?.[0]
+    for (const p of c?.content?.parts ?? []) {
+      if (p.thought) aoPensar()
+      else if (p.text) { texto += p.text; aoTexto(texto) }
+    }
+    fim = c?.finishReason ?? fim
+    bloqueio = j.promptFeedback?.blockReason ?? bloqueio
+  }
+  for (;;) {
+    const { value, done } = await leitor.read()
+    if (done) break
+    vivo()
+    buf += dec.decode(value, { stream: true })
+    let k: number
+    while ((k = buf.indexOf('\n')) >= 0) { linha(buf.slice(0, k)); buf = buf.slice(k + 1) }
+  }
+  linha(buf)
+  return { texto, fim, bloqueio }
+}
 
 /** Manda os prints e devolve o texto (JSON) da resposta. `buscar` = fetch (troca nos testes). */
 export async function chamarGemini(imagens: Imagem[], chave: string, prompt: string, buscar: typeof fetch = fetch, o: OpcoesChamada = {}): Promise<string> {
   if (!chave.trim()) throw new ErroImportacao('Falta a chave da API do Gemini. Cole ela em Ajustes › Importar ficha por print.')
   const prazo = AbortSignal.timeout(o.limite ?? TEMPO_LIMITE)
-  const sinal = o.cancelar ? AbortSignal.any([prazo, o.cancelar]) : prazo
+  const geral = o.cancelar ? AbortSignal.any([prazo, o.cancelar]) : prazo
   const esperar = o.esperar ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
+  const avisa = o.progresso ?? (() => {})
   const cabecalho = { 'Content-Type': 'application/json', 'x-goog-api-key': chave.trim() }
-  const corpo = (modelo: string, pensar: boolean) => JSON.stringify({
-    contents: [{ role: 'user', parts: [{ text: prompt }, ...imagens.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dados } }))] }],
-    generationConfig: { responseMimeType: 'application/json', responseSchema: ESQUEMA, ...(pensar ? { thinkingConfig: pensarPouco(modelo) } : {}) },
+  const partes = [{ text: prompt }, ...imagens.map((i) => ({ inline_data: { mime_type: i.mime, data: i.dados } }))]
+  const corpo = (modelo: string, jeito: Jeito, pensar = true) => JSON.stringify({
+    contents: [{ role: 'user', parts: partes }],
+    ...(jeito === 'leve' ? { generationConfig: { maxOutputTokens: 8192, ...(pensar ? { thinkingConfig: pensarPouco(modelo) } : {}) } } : {}),
   })
-  const tentar = async (modelo: string) => {
-    const url = `${BASE_API}models/${modelo}:generateContent`
-    let r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, true), signal: sinal })
-    // modelo que não aceita o ajuste de "pensar": manda de novo sem ele
-    if (r.status === 400 && /think/i.test(await r.clone().text().catch(() => ''))) r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, false), signal: sinal })
-    // sobrecarga momentânea do Google: uma segunda tentativa costuma passar
-    if (r.status === 503 || r.status === 500) { await esperar(2000); r = await buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, true), signal: sinal }) }
-    return r
+
+  /** Uma tentativa com vigia: se nada chegar por TEMPO_PARADO, aborta e devolve PAROU. */
+  const tentar = async (modelo: string, jeito: Jeito): Promise<Response | { texto: string; fim?: string; bloqueio?: string } | typeof PAROU> => {
+    const ctl = new AbortController()
+    const sinal = AbortSignal.any([geral, ctl.signal])
+    let vigia: ReturnType<typeof setTimeout> | undefined
+    const vivo = () => { clearTimeout(vigia); vigia = setTimeout(() => ctl.abort(PAROU), (o.parado ?? TEMPO_PARADO) * (jeito === 'simples' ? 2 : 1)) } // sem includeThoughts o pensar vem calado
+    const url = `${BASE_API}models/${modelo}:streamGenerateContent?alt=sse`
+    const enviar = (pensar = true) => buscar(url, { method: 'POST', headers: cabecalho, body: corpo(modelo, jeito, pensar), signal: sinal })
+    vivo()
+    try {
+      let r = await enviar()
+      // modelo que não aceita o ajuste de "pensar": manda de novo sem ele
+      if (r.status === 400 && jeito === 'leve' && /think/i.test(await r.clone().text().catch(() => ''))) { vivo(); r = await enviar(false) }
+      // sobrecarga momentânea do Google: uma segunda tentativa costuma passar
+      if (r.status === 503 || r.status === 500) { clearTimeout(vigia); await esperar(2000); vivo(); r = await enviar() }
+      if (!r.ok) return r
+      avisa({ etapa: 'pensando', exercicios: 0 })
+      return await lerFluxo(r, vivo, (t) => avisa({ etapa: 'recebendo', exercicios: (t.match(/"nomeOriginal"/g) ?? []).length }), () => avisa({ etapa: 'pensando', exercicios: 0 }))
+    } catch (x) {
+      if (ctl.signal.aborted && !geral.aborted) return PAROU
+      throw x
+    } finally { clearTimeout(vigia) }
   }
 
   let modelo = modeloGemini()
-  let j: RespostaApi | null
   try {
-    let r = await tentar(modelo)
-    if (r.status === 404) {
+    avisa({ etapa: 'enviando', exercicios: 0 })
+    let res = await tentar(modelo, 'leve')
+    if (res instanceof Response && res.status === 404) {
       // modelo aposentado: pergunta quais existem e tenta o Flash mais novo
-      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: sinal })
+      const l = await buscar(`${BASE_API}models?pageSize=1000`, { headers: cabecalho, signal: geral })
       const novo = l.ok ? escolherModelo(((await l.json().catch(() => null)) as { models?: ModeloApi[] } | null)?.models ?? []) : null
-      if (novo && novo !== modelo) { modelo = novo; r = await tentar(modelo) }
+      if (novo && novo !== modelo) { modelo = novo; res = await tentar(modelo, 'leve') }
     }
-    if (!r.ok) throw new ErroImportacao(mensagemErro(r.status, await r.text().catch(() => '')))
+    if (res === PAROU) {
+      // travou calado: tenta de novo do jeito mais simples (sem nenhum ajuste)
+      avisa({ etapa: 'de-novo', exercicios: 0 })
+      res = await tentar(modelo, 'simples')
+      if (res === PAROU) throw new ErroImportacao('O Gemini ficou sem responder (duas vezes). Isso é instabilidade do Google; tente de novo daqui a alguns minutos.')
+    }
+    if (res instanceof Response) throw new ErroImportacao(mensagemErro(res.status, await res.text().catch(() => '')))
     guardarModelo(modelo)
-    j = await r.json() as RespostaApi
+    const { texto, fim, bloqueio } = res
+    if (!texto.trim()) {
+      if (bloqueio || fim === 'SAFETY') throw new ErroImportacao('O Gemini recusou essas imagens. Tente prints só da ficha.')
+      if (fim === 'MAX_TOKENS') throw new ErroImportacao('O Gemini se enrolou e a resposta veio cortada. Tente de novo, com menos prints de cada vez.')
+      throw new ErroImportacao('O Gemini não devolveu nada. Tente de novo.')
+    }
+    return texto
   } catch (x) {
     if (x instanceof ErroImportacao) throw x
     if (o.cancelar?.aborted) throw new ErroImportacao('Leitura cancelada.')
     if (prazo.aborted) throw new ErroImportacao('O Gemini demorou demais e parei de esperar. Tente de novo; mandar menos prints de cada vez costuma ser mais rápido.')
     throw new ErroImportacao('Sem internet (ou o Google não respondeu). Confira a conexão e tente de novo.')
   }
-  const c = j?.candidates?.[0]
-  const texto = c?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? '').join('') ?? ''
-  if (!texto.trim()) {
-    if (j?.promptFeedback?.blockReason || c?.finishReason === 'SAFETY') throw new ErroImportacao('O Gemini recusou essas imagens. Tente prints só da ficha.')
-    if (c?.finishReason === 'MAX_TOKENS') throw new ErroImportacao('O Gemini se enrolou e a resposta veio cortada. Tente de novo, com menos prints de cada vez.')
-    throw new ErroImportacao('O Gemini não devolveu nada. Tente de novo.')
-  }
-  return texto
 }
 
 /** Tudo junto: comprime, manda, lê e confere. */
-export async function lerTreinoDosPrints(arquivos: Blob[], chave: string, lista: Exercicio[], descansoPadrao: number, cancelar?: AbortSignal): Promise<TreinoRevisado> {
+export async function lerTreinoDosPrints(arquivos: Blob[], chave: string, lista: Exercicio[], descansoPadrao: number, o: { cancelar?: AbortSignal; progresso?: (p: Progresso) => void } = {}): Promise<TreinoRevisado> {
+  o.progresso?.({ etapa: 'preparando', exercicios: 0 })
   const imagens = await Promise.all(arquivos.map((a) => comprimir(a)))
-  const texto = await chamarGemini(imagens, chave, montarPrompt(lista, descansoPadrao), fetch, { cancelar })
+  if (o.cancelar?.aborted) throw new ErroImportacao('Leitura cancelada.')
+  const texto = await chamarGemini(imagens, chave, montarPrompt(lista, descansoPadrao), fetch, o)
   return validarTreino(lerResposta(texto), lista, descansoPadrao)
 }

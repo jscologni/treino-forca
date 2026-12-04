@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, Sparkles, Trash2, X } from 'lucide-react'
 import { GRUPOS, normalizar, type Grupo } from '../lib/exercicios.ts'
-import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini, TEMPO_LIMITE } from '../lib/importarPrint.ts'
+import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini, type Progresso } from '../lib/importarPrint.ts'
 import { avisar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, todosExercicios, useEstado, type ItemImportado } from '../lib/store.ts'
 import { EscolherExercicio, Num } from '../ui.tsx'
 
 type Print = { arq: File; url: string }
+
+const TEXTO_ETAPA: Record<Progresso['etapa'], (n: number) => string> = {
+  preparando: () => 'Preparando as imagens…',
+  enviando: () => 'Enviando para o Gemini…',
+  pensando: () => 'O Gemini está lendo a ficha…',
+  recebendo: (n) => (n ? `Chegando: ${n} exercício${n > 1 ? 's' : ''} até agora…` : 'Chegando a resposta…'),
+  'de-novo': () => 'O Gemini travou calado. Tentando de novo de um jeito mais simples…',
+}
 
 /** Lê a ficha a partir de prints do app da academia (Gemini) e deixa revisar antes de salvar. */
 export function ImportarPrint({ fechar }: { fechar: () => void }) {
@@ -24,6 +32,7 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
   const urls = useRef<string[]>([])
   const parar = useRef<AbortController | null>(null)
   const [segundos, setSegundos] = useState(0)
+  const [prog, setProg] = useState<Progresso>({ etapa: 'preparando', exercicios: 0 })
 
   useEffect(() => () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); parar.current?.abort() }, [])
   useEffect(() => {
@@ -41,11 +50,11 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
   }
 
   const ler = async () => {
-    setLendo(true); setErro('')
+    setLendo(true); setErro(''); setProg({ etapa: 'preparando', exercicios: 0 })
     const ctl = new AbortController()
     parar.current = ctl
     try {
-      const r = await lerTreinoDosPrints(prints.map((p) => p.arq), chave, todosExercicios(e), e.perfil.descanso, ctl.signal)
+      const r = await lerTreinoDosPrints(prints.map((p) => p.arq), chave, todosExercicios(e), e.perfil.descanso, { cancelar: ctl.signal, progresso: (p) => { if (parar.current === ctl) setProg(p) } })
       if (!ctl.signal.aborted) { setNome(r.nome); setItens(r.itens) }
     } catch (x) {
       if (!(x instanceof ErroImportacao && ctl.signal.aborted)) setErro(x instanceof ErroImportacao ? x.message : 'Algo deu errado ao ler os prints. Tente de novo.')
@@ -156,7 +165,7 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
       </button>
       {lendo && (
         <>
-          <p className="nota" role="status">{segundos < 20 ? 'Costuma levar de 10 a 30 segundos. Deixe esta tela aberta.' : `O Gemini está demorando. Espero até ${TEMPO_LIMITE / 1000} s e aviso se não vier nada.`}</p>
+          <p className="nota etapa" role="status">{TEXTO_ETAPA[prog.etapa](prog.exercicios)}<br /><small>Costuma levar de 10 a 40 s. Deixe esta tela aberta; se o Gemini travar, eu percebo e tento de novo.</small></p>
           <button className="btn fantasma pequeno" onClick={() => { parar.current?.abort(); parar.current = null; setLendo(false) }}><X size={16} /> Cancelar leitura</button>
         </>
       )}
