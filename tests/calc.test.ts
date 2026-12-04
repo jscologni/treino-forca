@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { anilhas, calorias, fcEntre, fechar, iniciosDasSeries, proximaRotina, recordes, rm1, sugerir, ultimaDaRotina, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
+import { anilhas, calorias, fcEntre, fechar, iniciosDasSeries, metaDoAno, proximaRotina, recordes, rm1, sugerir, ultimaDaRotina, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
 
-const P: Perfil = { peso: 80, idade: 30, sexo: 'M', descanso: 90 }
+const P: Perfil = { peso: 80, altura: 175, idade: 30, sexo: 'M', descanso: 90, metaAno: 150 }
 const t0 = Date.UTC(2026, 11, 1, 18)
 
 // 1RM
@@ -79,3 +79,23 @@ assert.equal(ultimaDaRotina([ses({ id: 'x', nome: 'A' }, 3)], A), null)
 assert.equal(proximaRotina([A, B], [ses({ nome: 'A' }, 1)]), 'b')
 
 console.log('calc ok')
+
+// ---------- meta de treinos do ano ----------
+{
+  const t = (a: number, m: number, d: number) => ({ inicio: new Date(a, m, d, 18).getTime() }) as unknown as Sessao
+  const ses = [t(2025, 11, 31), t(2026, 0, 1), t(2026, 2, 10), t(2026, 6, 1)]
+  const m = metaDoAno(ses, 100, new Date(2026, 6, 2, 12)) // 2 de julho: metade do ano
+  assert.equal(m.ano, 2026)
+  assert.equal(m.feitos, 3, 'só treinos de 1º de janeiro em diante (31/12 do ano anterior não conta)')
+  assert.equal(m.esperado, 50)
+  assert.equal(m.diferenca, -47)
+  assert.equal(m.faltam, 97)
+  assert.ok(m.porSemana > 3.6 && m.porSemana < 3.9, `por semana: ${m.porSemana}`)
+  // virou o ano: zera
+  assert.equal(metaDoAno(ses, 100, new Date(2027, 0, 1, 0, 1)).feitos, 0)
+  // meta batida e meta desligada
+  assert.equal(metaDoAno(ses, 2, new Date(2026, 6, 2)).faltam, 0)
+  assert.equal(metaDoAno(ses, 2, new Date(2026, 6, 2)).fracao, 1)
+  assert.equal(metaDoAno(ses, 0, new Date(2026, 6, 2)).fracao, 0)
+}
+console.log('meta do ano ok')

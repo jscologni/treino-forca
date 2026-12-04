@@ -12,7 +12,7 @@ const CHAVE = 'treino-forca'
 const it = (ex: string, series = 3, repMin = 8, repMax = 12, descanso = 90): ItemRotina => ({ ex, series, repMin, repMax, descanso })
 const INICIAL: Estado = {
   v: 1,
-  perfil: { peso: 80, idade: 30, sexo: 'M', descanso: 90 },
+  perfil: { peso: 80, altura: 175, idade: 30, sexo: 'M', descanso: 90, metaAno: 150 },
   meus: [],
   notas: {},
   videos: {},
@@ -31,7 +31,7 @@ const ouvintes = new Set<() => void>()
 function carregar(): Estado {
   try {
     const s = JSON.parse(localStorage.getItem(CHAVE) ?? 'null')
-    if (s?.v === 1) return { ...INICIAL, ...s }
+    if (s?.v === 1) return { ...INICIAL, ...s, perfil: { ...INICIAL.perfil, ...s.perfil } } // campos novos do perfil ganham o padrão
   } catch { /* corrompido: começa do zero, mas não apaga — o backup ainda pode estar lá */ }
   return INICIAL
 }

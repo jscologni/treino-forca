@@ -4,7 +4,8 @@ export type Serie = { kg: number; reps: number; feita?: number; aquec?: boolean;
 export type Item = { ex: string; repMin: number; repMax: number; descanso: number; series: Serie[] }
 export type FC = { t0: number; bpm: number[] } // uma leitura a cada FC_PASSO ms; 0 = sem leitura
 export type Sessao = { id: string; nome: string; rotinaId?: string; inicio: number; fim?: number; itens: Item[]; fc: FC | null; kcal?: number; fcMed?: number; fcMax?: number }
-export type Perfil = { peso: number; idade: number; sexo: 'M' | 'F'; descanso: number }
+/** idade/sexo ficaram só para as calorias de treinos antigos com FC (fora dos Ajustes). metaAno 0 = sem meta. */
+export type Perfil = { peso: number; altura: number; idade: number; sexo: 'M' | 'F'; descanso: number; metaAno: number }
 
 export const FC_PASSO = 5000
 
@@ -80,6 +81,18 @@ export function iniciosDasSeries(s: Sessao): Map<Serie, number> {
     antes = x.feita!
   }
   return m
+}
+
+/** Meta de treinos do ano: conta de 1º de janeiro (fuso do celular) até agora; recomeça todo ano.
+ *  `esperado` = quantos já deveriam estar feitos para chegar à meta num ritmo constante. */
+export function metaDoAno(sessoes: Sessao[], meta: number, agora = new Date()) {
+  const ano = agora.getFullYear()
+  const ini = new Date(ano, 0, 1).getTime(), fim = new Date(ano + 1, 0, 1).getTime()
+  const feitos = sessoes.filter((s) => s.inicio >= ini && s.inicio < fim).length
+  const esperado = Math.floor((meta * (agora.getTime() - ini)) / (fim - ini))
+  const semanas = Math.max(1, (fim - agora.getTime()) / (7 * 86400000))
+  const faltam = Math.max(0, meta - feitos)
+  return { ano, feitos, meta, esperado, diferenca: feitos - esperado, faltam, porSemana: faltam / semanas, fracao: meta > 0 ? Math.min(1, feitos / meta) : 0 }
 }
 
 /** Leituras de FC (bpm > 0) entre dois instantes. */

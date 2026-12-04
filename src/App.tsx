@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Dumbbell, History, LineChart, Settings } from 'lucide-react'
 import { kg, type Sessao } from './lib/calc.ts'
 import { ajustarDescanso, pararDescanso, useDescanso, useTelaAcesa, useTique } from './lib/descanso.ts'
-import { bpmAgora } from './lib/fc.ts'
-import { acoes, exercicio, ler, useEstado } from './lib/store.ts'
+import { exercicio, ler, useEstado } from './lib/store.ts'
 import { Ajustes } from './screens/Ajustes.tsx'
 import { DetalheSessao, Historico, Progresso } from './screens/Historico.tsx'
 import { Inicio } from './screens/Inicio.tsx'
@@ -23,13 +22,6 @@ export default function App() {
   const [resumo, setResumo] = useState<Sessao | null>(null)
   const treinando = !!e.atual
   useTelaAcesa(treinando)
-
-  // grava a FC do relógio a cada 5 s enquanto há treino aberto
-  useEffect(() => {
-    if (!treinando) return
-    const t = setInterval(() => { const b = bpmAgora(); if (b) acoes.fc(b) }, 5000)
-    return () => clearInterval(t)
-  }, [treinando])
 
   return (
     <>

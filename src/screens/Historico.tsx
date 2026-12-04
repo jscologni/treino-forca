@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Download, Flame, Heart, Timer, Trash2, Trophy } from 'lucide-react'
+import { Download, Flame, Timer, Trash2, Trophy } from 'lucide-react'
 import { duracao, kg, recordes, rm1, RM1_MAX, validas, volume, type Sessao } from '../lib/calc.ts'
 import { confirmar } from '../lib/janela.ts'
 import { acoes, baixar, exercicio, ler, useEstado } from '../lib/store.ts'
@@ -15,7 +15,7 @@ export async function baixarFIT(s: Sessao) {
   baixar(new Blob([bytes as BlobPart], { type: 'application/octet-stream' }), `musculacao-${d.toLocaleDateString("sv")}-${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}.fit`)
 }
 
-/** Detalhe de um treino: números, recordes, séries com FC e o botão do .FIT. */
+/** Detalhe de um treino: números, recordes, séries e o botão do .FIT. */
 export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void }) {
   const e = useEstado()
   const antes = e.sessoes.filter((x) => x.inicio < s.inicio)
@@ -26,7 +26,6 @@ export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void })
         <div><b>{duracao((s.fim ?? s.inicio) - s.inicio)}</b><span><Timer size={12} /> duração</span></div>
         <div><b>{kg(Math.round(s.itens.reduce((t, it) => t + volume(it), 0)))}</b><span>kg volume</span></div>
         <div><b>{s.kcal ?? '–'}</b><span><Flame size={12} /> kcal</span></div>
-        <div><b>{s.fcMed ?? '–'}<small>/{s.fcMax ?? '–'}</small></b><span><Heart size={12} /> FC méd/máx</span></div>
       </div>
       {rec.length > 0 && (
         <div className="recordes">
@@ -37,12 +36,12 @@ export function DetalheSessao({ s, apagar }: { s: Sessao; apagar?: () => void })
         <section key={i} className="det-ex">
           <h3>{exercicio(e, it.ex).nome}</h3>
           <table>
-            <thead><tr><th>#</th><th>kg</th><th>reps</th><th>1RM est.</th><th>FC méd/máx</th></tr></thead>
+            <thead><tr><th>#</th><th>kg</th><th>reps</th><th>1RM est.</th></tr></thead>
             <tbody>
               {it.series.map((x, j) => (
                 <tr key={j} className={x.aquec ? 'aquec' : ''}>
                   <td>{x.aquec ? 'A' : j + 1 - it.series.slice(0, j).filter((y) => y.aquec).length}</td><td>{kg(x.kg)}</td><td>{x.reps}</td>
-                  <td>{x.aquec ? '' : kg(Math.round(rm1(x.kg, x.reps)))}</td><td>{x.fcMed ? `${x.fcMed}/${x.fcMax}` : '–'}</td>
+                  <td>{x.aquec ? '' : kg(Math.round(rm1(x.kg, x.reps)))}</td>
                 </tr>
               ))}
             </tbody>

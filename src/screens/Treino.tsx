@@ -5,7 +5,6 @@ import { iniciarDescanso, liberarSom, useTique } from '../lib/descanso.ts'
 import { avisar, confirmar, perguntar } from '../lib/janela.ts'
 import { acoes, exercicio, fcAtual, ler, urlVideo, useEstado } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
-import { ChipFC } from './Ajustes.tsx'
 import { Contar, prepararContar } from './Contar.tsx'
 
 export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
@@ -38,7 +37,6 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
           <h1>{s.nome}</h1>
           <p className="meta"><Cronometro s={s} /> <Check size={14} /> {feitas}/{total}</p>
         </div>
-        <ChipFC />
       </header>
 
       {s.itens.map((it, i) => {

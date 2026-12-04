@@ -59,10 +59,6 @@ main { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) 
 .treino-topo h1 { font: 800 24px/1.1 var(--titulo); text-transform: uppercase; }
 .meta { display: flex; align-items: center; gap: 4px 6px; color: var(--apagado); font-size: 14px; font-variant-numeric: tabular-nums; flex-wrap: wrap; }
 .meta svg { margin-left: 4px; }
-.chip-fc { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; background: var(--alto); font: 700 18px var(--titulo); white-space: nowrap; }
-.chip-fc.on { color: var(--fc); background: color-mix(in srgb, var(--fc) 14%, var(--card)); font-size: 22px; font-variant-numeric: tabular-nums; }
-.chip-fc.on svg { animation: pulsa 1s infinite; }
-.chip-fc.espera { color: var(--apagado); }
 @keyframes pulsa { 50% { transform: scale(.8); } }
 
 .card-ex { background: var(--card); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 8px; border: 1px solid transparent; transition: border-color .3s; }
@@ -233,3 +229,15 @@ a.icone { text-decoration: none; }
 .cal-dia.feito { background: var(--volt); color: var(--sobre-volt); font-weight: 700; }
 .cal-dia.feito.hoje { box-shadow: inset 0 0 0 2px var(--sobre-volt); }
 .cal-mais { position: absolute; bottom: 4px; width: 4px; height: 4px; border-radius: 50%; background: var(--sobre-volt); }
+/* meta de treinos do ano */
+.meta-ano { background: var(--card); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.meta-ano header { display: flex; align-items: baseline; justify-content: space-between; }
+.meta-ano header > b { font: 700 19px/1.1 var(--titulo); text-transform: uppercase; letter-spacing: .5px; }
+.meta-ano header span { color: var(--apagado); font-variant-numeric: tabular-nums; }
+.meta-ano header span b { font: 800 24px/1 var(--titulo); color: var(--giz); }
+.barra-meta { position: relative; height: 10px; border-radius: 5px; background: var(--alto); }
+.barra-meta i { position: absolute; inset: 0 auto 0 0; border-radius: 5px; background: var(--volt); }
+.barra-meta em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--giz); border-radius: 1px; }
+.meta-ano small { color: var(--apagado); font-size: 13px; }
+.meta-ano small.atras { color: var(--aquec); }
+.link { color: var(--volt); text-decoration: underline; text-underline-offset: 2px; min-height: 32px; }

@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, ImagePlus, KeyRound, LoaderCircle, Repeat, ScanText
 import { GRUPOS, normalizar, type Grupo } from '../lib/exercicios.ts'
 import { ErroImportacao, lerChaveGemini, lerTreinoDosPrints, salvarChaveGemini, type Progresso } from '../lib/importarPrint.ts'
 import { interpretarFicha } from '../lib/fichaTexto.ts'
-import { avisar } from '../lib/janela.ts'
+import { avisar, confirmar } from '../lib/janela.ts'
 import { lerTextoDosPrints, type ProgressoOcr } from '../lib/ocr.ts'
 import { acoes, exercicio, faixaReps, todosExercicios, useEstado, type ItemImportado } from '../lib/store.ts'
 import { EscolherExercicio, Num } from '../ui.tsx'
@@ -176,7 +176,7 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
       <p className="nota">Tire print da ficha no app da academia (pode ser mais de um, na ordem) e escolha aqui. A IA do Google lê os exercícios, séries, reps e descanso; se ela falhar, o próprio celular lê. Você confere antes de salvar.</p>
       {!chave && (
         <div className="caixa pilha">
-          <p><KeyRound size={16} /> Sem a chave do Gemini, o celular lê sozinho (erra um pouco mais). Para usar a IA, gere a chave grátis em <b>aistudio.google.com</b> › <b>Get API key</b> e cole aqui (ou em Ajustes).</p>
+          <p><KeyRound size={16} /> Sem a chave do Gemini, o celular lê sozinho (erra um pouco mais). Para usar a IA, gere a chave grátis em <b>aistudio.google.com</b> › <b>Get API key</b> e cole aqui.</p>
           <input className="campo-texto" type="password" autoComplete="off" placeholder="Chave da API do Gemini" value={chaveNova} onChange={(x) => setChaveNova(x.target.value)} />
           <button className="btn fantasma pequeno" disabled={!chaveNova.trim()} onClick={() => { salvarChaveGemini(chaveNova); setChave(lerChaveGemini()); setChaveNova('') }}>Salvar chave</button>
         </div>
@@ -205,6 +205,9 @@ export function ImportarPrint({ fechar }: { fechar: () => void }) {
       {chave && !lendo && prints.length > 0 && <button className="btn fantasma pequeno" onClick={() => ler(true)}><ScanText size={16} /> Ler só no celular (sem Gemini)</button>}
       {erro && <p className="erro" role="alert">{erro}</p>}
       <p className="nota">Com a IA, os prints vão para o Google (Gemini) só para ler a ficha; a chave fica só neste celular e não entra no backup. Lendo no celular, nada sai do aparelho.</p>
+      {chave && !lendo && (
+        <p className="nota"><KeyRound size={14} /> Chave do Gemini salva (…{chave.slice(-4)}). <button className="link" onClick={async () => { if (await confirmar('Sem ela, os prints são lidos só no celular. Dá para colar outra depois.', { titulo: 'Apagar a chave do Gemini?', ok: 'Apagar' })) { salvarChaveGemini(''); setChave('') } }}>Apagar chave</button></p>
+      )}
     </div>
   )
 }

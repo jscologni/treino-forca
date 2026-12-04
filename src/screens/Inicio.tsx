@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, CirclePlay, ImagePlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
-import { duracao, kg, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
+import { duracao, kg, metaDoAno, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
 import { confirmar } from '../lib/janela.ts'
 import { acoes, exercicio, faixaReps, mudar, urlVideo, useEstado, type ItemRotina, type Rotina } from '../lib/store.ts'
@@ -32,6 +32,7 @@ export function Inicio() {
         <div><b>{kg(Math.round(daSemana.reduce((t, s) => t + s.itens.reduce((a, it) => a + volume(it), 0), 0)))}</b><span>kg levantados</span></div>
         <div><b>{daSemana.reduce((t, s) => t + (s.kcal ?? 0), 0)}</b><span>kcal</span></div>
       </div>
+      <MetaAno sessoes={e.sessoes} meta={e.perfil.metaAno} />
 
       <h2 className="secao">Rotinas</h2>
       {e.rotinas.map((r) => {
@@ -115,5 +116,25 @@ function EditarRotina({ inicial, fechar }: { inicial: Rotina; fechar: () => void
       <button className="btn" disabled={!r.nome.trim() || !r.itens.length} onClick={salvar}>Salvar rotina</button>
       {existe && <button className="btn perigo" onClick={async () => { if (await confirmar(`A rotina “${r.nome}” some da lista. Os treinos já feitos continuam no histórico.`, { titulo: 'Apagar rotina?', ok: 'Apagar' })) { mudar((s) => ({ ...s, rotinas: s.rotinas.filter((x) => x.id !== r.id) })); fechar() } }}><Trash2 size={18} /> Apagar rotina</button>}
     </div>
+  )
+}
+
+const num1 = (n: number) => n.toFixed(1).replace('.', ',').replace(/,0$/, '')
+
+/** Meta de treinos do ano (Ajustes › Metas): barra até a meta, marca do ritmo e quanto falta. */
+function MetaAno({ sessoes, meta }: { sessoes: Sessao[]; meta: number }) {
+  if (meta <= 0) return null
+  const m = metaDoAno(sessoes, meta)
+  const batida = m.feitos >= m.meta
+  const ritmo = batida ? `Meta de ${m.ano} batida` : m.diferenca >= 0 ? `No ritmo${m.diferenca ? ` · ${m.diferenca} à frente` : ''}` : `${-m.diferenca} atrás do ritmo`
+  return (
+    <section className="meta-ano" aria-label={`Meta de ${m.ano}: ${m.feitos} de ${m.meta} treinos`}>
+      <header><b>Meta {m.ano}</b><span><b>{m.feitos}</b> / {m.meta} treinos</span></header>
+      <div className="barra-meta" role="progressbar" aria-valuemin={0} aria-valuemax={m.meta} aria-valuenow={m.feitos}>
+        <i style={{ width: `${m.fracao * 100}%` }} />
+        {!batida && <em style={{ left: `${Math.min(100, (m.esperado / m.meta) * 100)}%` }} title="onde deveria estar hoje" />}
+      </div>
+      <small className={m.diferenca < 0 && !batida ? 'atras' : ''}>{ritmo}{m.faltam > 0 && ` · faltam ${m.faltam} (${num1(m.porSemana)} por semana)`}</small>
+    </section>
   )
 }

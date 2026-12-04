@@ -177,8 +177,8 @@ export function mensagemErro(status: number, corpo: string): string {
 }
 function mensagemBase(status: number, corpo: string): string {
   if (semCotaGratis(status, corpo)) return 'O Google não está dando cota gratuita para a sua chave nos modelos do Gemini (limite 0). Em aistudio.google.com, veja Uso e limites da chave; criar a chave num projeto novo ou ativar o faturamento resolve.'
-  if (status === 400 && /API[_ ]KEY|api key/i.test(corpo)) return 'A chave da API do Gemini não é válida. Confira em Ajustes (copie de novo no AI Studio).'
-  if (status === 401 || status === 403) return 'A chave da API do Gemini foi recusada. Gere outra no AI Studio e salve em Ajustes.'
+  if (status === 400 && /API[_ ]KEY|api key/i.test(corpo)) return 'A chave da API do Gemini não é válida. Apague a chave (embaixo, nesta tela) e cole de novo, copiando do AI Studio.'
+  if (status === 401 || status === 403) return 'A chave da API do Gemini foi recusada. Gere outra no AI Studio, apague a antiga (embaixo, nesta tela) e cole a nova.'
   if (status === 429) return 'Limite gratuito do Gemini atingido por agora. Espere um minuto e tente de novo (ou amanhã, se foi o limite do dia).'
   if (status === 413) return 'Imagens grandes demais. Mande menos prints de cada vez.'
   if (status === 404) return 'Não achei um modelo do Gemini disponível para a sua chave (o Google troca os modelos de tempos em tempos). Tente de novo mais tarde.'
@@ -244,7 +244,7 @@ async function lerFluxo(r: Response, vivo: () => void, aoTexto: (t: string) => v
 
 /** Manda os prints e devolve o texto (JSON) da resposta. `buscar` = fetch (troca nos testes). */
 export async function chamarGemini(imagens: Imagem[], chave: string, prompt: string, buscar: typeof fetch = fetch, o: OpcoesChamada = {}): Promise<string> {
-  if (!chave.trim()) throw new ErroImportacao('Falta a chave da API do Gemini. Cole ela em Ajustes › Importar ficha por print.')
+  if (!chave.trim()) throw new ErroImportacao('Falta a chave da API do Gemini. Cole ela nesta tela.')
   const prazo = AbortSignal.timeout(o.limite ?? TEMPO_LIMITE)
   const geral = o.cancelar ? AbortSignal.any([prazo, o.cancelar]) : prazo
   const esperar = o.esperar ?? ((ms: number) => new Promise<void>((ok) => setTimeout(ok, ms)))
