@@ -210,3 +210,6 @@ a.icone { text-decoration: none; }
 .janela-botoes { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 10px; margin-top: 4px; }
 .btn.cheio-perigo { background: var(--perigo); color: var(--sobre-volt); }
 @media (prefers-reduced-motion: reduce) { .janela[open] { animation: none; } }
+.ajuda { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.ajuda summary { cursor: pointer; color: var(--volt); font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.ajuda[open] { gap: 10px; }

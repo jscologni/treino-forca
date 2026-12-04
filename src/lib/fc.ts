@@ -1,5 +1,5 @@
 // Frequência cardíaca ao vivo do Garmin (ou qualquer cinta/relógio) pelo Bluetooth padrão
-// "Heart Rate" (0x180D). No Forerunner 165: ligue "Transmitir frequência cardíaca".
+// "Heart Rate" (0x180D). No Forerunner 165: segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC › START.
 // Funciona no Chrome do Android; no iPhone o navegador não tem Web Bluetooth.
 import { useSyncExternalStore } from 'react'
 
@@ -21,14 +21,31 @@ export function lerPacote(v: DataView) {
   return v.getUint8(0) & 1 ? v.getUint16(1, true) : v.getUint8(1)
 }
 
-export async function conectar() {
+/** Erro de conexão já com a explicação para mostrar. */
+export class ErroFC extends Error {}
+
+/** Abre a lista do Chrome. Normal: só quem transmite FC ou se chama Forerunner/Garmin.
+ *  `todos`: qualquer aparelho Bluetooth por perto (para descobrir se o problema é o relógio ou o celular). */
+export async function conectar(todos = false) {
   const nav = navigator as any
-  const novo = await nav.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }] })
+  if (nav.bluetooth.getAvailability && !(await nav.bluetooth.getAvailability().catch(() => true)))
+    throw new ErroFC('O Bluetooth do celular está desligado. Ligue e tente de novo.')
+  const novo = await nav.bluetooth.requestDevice(todos
+    ? { acceptAllDevices: true, optionalServices: ['heart_rate'] }
+    : { filters: [{ services: ['heart_rate'] }, { namePrefix: 'Forerunner' }, { namePrefix: 'Garmin' }], optionalServices: ['heart_rate'] })
   if (aparelho) desconectar() // trocou de aparelho: larga o anterior
   aparelho = novo
   aparelho.addEventListener('gattserverdisconnected', religar)
   set({ nome: aparelho.name ?? 'Relógio' })
-  await ligar()
+  try {
+    await ligar()
+  } catch (e) {
+    const nome = aparelho?.name ?? 'O aparelho'
+    desconectar()
+    // achou o relógio, mas ele não está mandando FC: falta ligar a transmissão nele
+    if ((e as Error).name === 'NotFoundError') throw new ErroFC(`${nome} apareceu, mas não está transmitindo a FC. No relógio: segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC e aperte START. Depois tente de novo.`)
+    throw new ErroFC(`Não deu para conectar no ${nome} (${(e as Error).message}). Chegue o relógio perto do celular e tente de novo.`)
+  }
 }
 
 async function ligar() {

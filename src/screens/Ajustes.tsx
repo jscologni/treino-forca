@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Bluetooth, Download, Heart, KeyRound, Upload } from 'lucide-react'
 import { lerChaveGemini, modeloGemini, salvarChaveGemini } from '../lib/importarPrint.ts'
-import { conectar, desconectar, temBluetooth, useFC } from '../lib/fc.ts'
+import { conectar, desconectar, ErroFC, temBluetooth, useFC } from '../lib/fc.ts'
 import { avisar, confirmar } from '../lib/janela.ts'
 import { exportar, importar, mudar, useEstado } from '../lib/store.ts'
 import { Num } from '../ui.tsx'
@@ -12,9 +12,19 @@ export function ChipFC() {
   if (!temBluetooth()) return null
   if (fc.status === 'ligado') return <button className="chip-fc on" onClick={async () => { if (await confirmar(`A FC deixa de chegar do ${fc.nome}.`, { titulo: 'Desconectar?', ok: 'Desconectar', tom: 'info' })) desconectar() }}><Heart size={16} fill="currentColor" /> {fc.bpm ?? '--'}</button>
   if (fc.status === 'conectando' || fc.status === 'caiu') return <span className="chip-fc espera"><Heart size={16} /> {fc.status === 'caiu' ? 'religando…' : '…'}</span>
-  return <button className="chip-fc" onClick={() => conectar().catch((e) => { if (e.name !== 'NotFoundError') avisar(`${e.message}
+  return <button className="chip-fc" onClick={() => procurarFC()}><Bluetooth size={16} /> FC</button>
+}
 
-Confira se o relógio está em Transmitir FC e perto do celular.`, { titulo: 'Não conectou', tom: 'erro' }) })}><Bluetooth size={16} /> FC</button>
+/** Abre a lista de aparelhos e explica o que fazer se der errado. */
+export function procurarFC(todos = false) {
+  conectar(todos).catch((e: Error) => {
+    if (e instanceof ErroFC) return avisar(e.message, { titulo: 'Não conectou', tom: 'erro' })
+    // fechou a lista sem escolher (ou ela veio vazia)
+    if (e.name === 'NotFoundError') return avisar(todos
+      ? 'Se a lista veio vazia mesmo procurando todos os aparelhos, o Chrome não está podendo usar o Bluetooth. No Android: Configurações › Apps › Chrome › Permissões › Dispositivos por perto = Permitir (e Localização ligada).'
+      : 'O relógio não apareceu? Ele só aparece enquanto estiver transmitindo: segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC › START, e a tela de transmissão precisa ficar aberta. Veja a lista completa em Ajustes.', { titulo: 'Nada escolhido', tom: 'info' })
+    avisar(e.message, { titulo: 'Não conectou', tom: 'erro' })
+  })
 }
 
 /** Chave da API do Gemini: fica numa chave própria do localStorage, fora do backup. */
@@ -62,10 +72,20 @@ export function Ajustes() {
           <>
             <div className="linha-num"><span>Conexão</span><ChipFC /></div>
             <ol className="passos">
-              <li>No Forerunner 165: <b>Configurações › Sensores e acessórios › FC do pulso › Transmitir FC</b> (o nome pode variar um pouco com a versão). Se também for gravar uma atividade no relógio, ligue <i>Transmitir durante a atividade</i> no mesmo menu.</li>
+              <li>No Forerunner 165: <b>segure UP › Saúde e bem-estar › FC no pulso › Transmitir FC</b> e aperte <b>START</b>. O relógio mostra a tela de transmissão — deixe ela aberta (STOP encerra). Dá para pôr <i>Transmitir FC</i> nos controles (segurar LIGHT) para achar mais rápido.</li>
               <li>Aqui, toque em <b>FC</b> e escolha o relógio na lista.</li>
               <li>Mantenha o app aberto na tela durante o treino (ele deixa a tela acesa sozinho).</li>
             </ol>
+            <details className="ajuda">
+              <summary>Não aparece nada na lista?</summary>
+              <ol className="passos">
+                <li>O relógio precisa estar <b>na tela de transmissão</b> (passo 1). Fora dela ele não aparece.</li>
+                <li>Android: <b>Configurações › Apps › Chrome › Permissões › Dispositivos por perto</b> = Permitir. Em alguns celulares, a <b>Localização</b> também precisa estar ligada.</li>
+                <li>Bluetooth do celular ligado e relógio a menos de 1 metro.</li>
+                <li>Ainda nada? Procure todos os aparelhos: se nem fones e TVs aparecem, é permissão do Chrome (item 2); se aparecem outros mas não o relógio, é a transmissão (item 1).</li>
+              </ol>
+              <button className="btn fantasma pequeno" onClick={() => procurarFC(true)}><Bluetooth size={16} /> Procurar todos os aparelhos</button>
+            </details>
           </>
         ) : <p>Este navegador não tem Bluetooth. Use o <b>Chrome no Android</b> para ler a FC do relógio.</p>}
       </div>
