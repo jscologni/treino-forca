@@ -70,7 +70,11 @@ assert.equal(proximaRotina([A, B, C], []), 'a', 'nenhum treino: a primeira')
 assert.equal(proximaRotina([A, B, C], [ses(A, 1)]), 'b', 'fez A, B e C nunca: B')
 assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2)]), 'c', 'rodízio A→B→C')
 assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2), ses(C, 3)]), 'a', 'volta para a A')
-assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2), ses(C, 3), ses(A, 4), ses(C, 5)]), 'b', 'a mais antiga (B) ganha mesmo fora da ordem')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1), ses(B, 2), ses(C, 3), ses(A, 4), ses(C, 5)]), 'a', 'segue a ordem dos cards depois da última feita (C → A)')
+assert.equal(proximaRotina([A, B, C], [ses(C, 1), ses(A, 2)]), 'b', 'última foi A: B, mesmo que a C seja mais antiga')
+// escolha manual manda; id que não existe mais (rotina apagada) é ignorado
+assert.equal(proximaRotina([A, B, C], [ses(A, 1)], 'c'), 'c')
+assert.equal(proximaRotina([A, B, C], [ses(A, 1)], 'sumiu'), 'b')
 assert.equal(proximaRotina([A, B, C], [ses(C, 1)]), 'a', 'fez só a C: dá a volta e sugere A')
 assert.equal(proximaRotina([A, B, C], [ses(B, 2), ses(A, 1)]), 'c', 'ordem do histórico não importa, vale a data')
 // treino antigo sem rotinaId conta pelo nome; renomeada (com id) não confunde com outra de mesmo nome antigo

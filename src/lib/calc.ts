@@ -29,19 +29,14 @@ export function ultimaDaRotina(sessoes: Sessao[], r: RotinaRef): Sessao | null {
   return u
 }
 
-/** Id da rotina que faz mais tempo que não é feita (nunca feita = 0). Empate: a primeira na ordem
- *  circular logo depois da rotina feita mais recentemente (fez A, B e C nunca: B). Sem nenhum treino: a 1ª. */
-export function proximaRotina(rotinas: RotinaRef[], sessoes: Sessao[]): string | null {
+/** Próximo treino: o escolhido à mão (se houver) ou a rotina seguinte à última feita,
+ *  na ordem dos cards (A → B → C → A). Sem nenhum treino ainda: a primeira. */
+export function proximaRotina(rotinas: RotinaRef[], sessoes: Sessao[], escolhida?: string | null): string | null {
   if (!rotinas.length) return null
-  const ult = rotinas.map((r) => ultimaDaRotina(sessoes, r)?.inicio ?? 0)
-  const menor = Math.min(...ult)
-  let recente = -1
-  ult.forEach((t, i) => { if (t > 0 && (recente < 0 || t > ult[recente])) recente = i })
-  for (let k = 1; k <= rotinas.length; k++) {
-    const i = (recente + k) % rotinas.length
-    if (ult[i] === menor) return rotinas[i].id
-  }
-  return rotinas[0].id
+  if (escolhida && rotinas.some((r) => r.id === escolhida)) return escolhida
+  let recente = -1, quando = 0
+  rotinas.forEach((r, i) => { const t = ultimaDaRotina(sessoes, r)?.inicio ?? 0; if (t > quando) { quando = t; recente = i } })
+  return rotinas[(recente + 1) % rotinas.length].id
 }
 
 /** Séries válidas da última vez que o exercício foi feito (sessões em ordem cronológica). */

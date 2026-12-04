@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, CirclePlay, ImagePlus, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CirclePlay, ImagePlus, Pencil, Play, Plus, Repeat, Trash2 } from 'lucide-react'
 import { duracao, kg, metaDoAno, proximaRotina, ultimaDaRotina, volume, type Sessao } from '../lib/calc.ts'
 import { liberarSom } from '../lib/descanso.ts'
 import { confirmar } from '../lib/janela.ts'
@@ -14,6 +14,7 @@ export function Inicio() {
   const [editar, setEditar] = useState<Rotina | null>(null)
   const [importar, setImportar] = useState(false)
   const [dia, setDia] = useState<Sessao[] | null>(null)
+  const [trocarProx, setTrocarProx] = useState(false)
   const semana = Date.now() - 7 * 864e5
   const daSemana = e.sessoes.filter((s) => s.inicio >= semana)
   const comecar = (r: Rotina | null) => {
@@ -21,8 +22,9 @@ export function Inicio() {
     if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission()
     acoes.comecar(r)
   }
-  // a que faz mais tempo que não é feita ganha o destaque (a ordem dos cards não muda)
-  const sugerida = proximaRotina(e.rotinas, e.sessoes)
+  // a seguinte à última feita (na ordem dos cards) ganha o destaque, ou a escolhida à mão
+  const sugerida = proximaRotina(e.rotinas, e.sessoes, e.proxima)
+  const manual = !!e.proxima && e.proxima === sugerida
 
   return (
     <main className="inicio">
@@ -34,14 +36,17 @@ export function Inicio() {
       </div>
       <MetaAno sessoes={e.sessoes} meta={e.perfil.metaAno} />
 
-      <h2 className="secao">Rotinas</h2>
+      <div className="secao-linha">
+        <h2 className="secao">Rotinas</h2>
+        {e.rotinas.length > 1 && <button className="btn-texto" onClick={() => setTrocarProx(true)}><Repeat size={14} /> Trocar próximo</button>}
+      </div>
       {e.rotinas.map((r) => {
         const u = ultimaDaRotina(e.sessoes, r)
         const sug = r.id === sugerida && e.rotinas.length > 1
         return (
           <article key={r.id} className={'rotina' + (sug ? ' sugerida' : '')}>
             <button className="rotina-play" onClick={() => comecar(r)} aria-label={`Começar ${r.nome}${sug ? ' (próximo treino sugerido)' : ''}`}>
-              <b>{r.nome}{sug && <span className="pilula-prox">Próximo</span>}</b>
+              <b>{r.nome}{sug && <span className="pilula-prox">{manual ? 'Próximo · escolhido' : 'Próximo'}</span>}</b>
               <small>{r.itens.map((x) => exercicio(e, x.ex).nome).join(' · ')}</small>
               <small className="quando">{u ? `Última: ${new Date(u.inicio).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })} · ${duracao(u.fim! - u.inicio)}` : 'Ainda não feita'}</small>
             </button>
@@ -61,6 +66,17 @@ export function Inicio() {
       <CalendarioMes sessoes={e.sessoes} abrir={setDia} />
       <FolhaDoDia dia={dia} fechar={() => setDia(null)} />
 
+      <Sheet aberto={trocarProx} fechar={() => setTrocarProx(false)} titulo="Próximo treino">
+        <div className="pilha">
+          <p className="nota">O app segue a ordem dos cards: depois da última rotina feita vem a de baixo (e da última volta para a primeira). Se hoje for outra, escolha aqui. Depois desse treino, ele volta a seguir a ordem.</p>
+          {e.rotinas.map((r) => (
+            <button key={r.id} className={'opcao' + (r.id === sugerida ? ' on' : '')} onClick={() => { acoes.escolherProxima(r.id); setTrocarProx(false) }}>
+              <span>{r.nome}</span>{r.id === sugerida && <Check size={18} />}
+            </button>
+          ))}
+          {e.proxima && <button className="btn fantasma pequeno" onClick={() => { acoes.escolherProxima(null); setTrocarProx(false) }}>Voltar a seguir a ordem</button>}
+        </div>
+      </Sheet>
       <Sheet aberto={!!editar} fechar={() => setEditar(null)} titulo={editar?.nome ? 'Editar rotina' : 'Nova rotina'}>
         {editar && <EditarRotina inicial={editar} fechar={() => setEditar(null)} />}
       </Sheet>

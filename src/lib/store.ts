@@ -6,7 +6,8 @@ import { FC_PASSO, fechar, sugerir, ultimaVez, type FC, type Item, type Perfil, 
 
 export type ItemRotina = { ex: string; series: number; repMin: number; repMax: number; descanso: number }
 export type Rotina = { id: string; nome: string; itens: ItemRotina[] }
-export type Estado = { v: 1; perfil: Perfil; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string>; videos: Record<string, string> }
+/** proxima: rotina escolhida à mão como próximo treino (some depois do próximo treino de rotina). */
+export type Estado = { v: 1; perfil: Perfil; proxima?: string | null; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string>; videos: Record<string, string> }
 
 const CHAVE = 'treino-forca'
 const it = (ex: string, series = 3, repMin = 8, repMax = 12, descanso = 90): ItemRotina => ({ ex, series, repMin, repMax, descanso })
@@ -129,11 +130,14 @@ export const acoes = {
     fcViva = { id: s.id, fc: { ...fc, bpm: b } }
     try { localStorage.setItem(CHAVE_FC, JSON.stringify(fcViva)) } catch { /* sem espaço: segue só na memória */ }
   },
+  /** Escolhe à mão o próximo treino (null = volta a seguir a ordem dos cards). */
+  escolherProxima(id: string | null) { mudar((e) => ({ ...e, proxima: id })) },
   terminar(): Sessao | null {
     const e = ler()
     if (!e.atual) return null
     const s = fechar({ ...e.atual, fc: fcAtual() }, e.perfil)
-    mudar((x) => ({ ...x, atual: null, sessoes: s.itens.length ? [...x.sessoes, s] : x.sessoes }))
+    // treino de rotina feito: a escolha manual do próximo já foi usada, volta a seguir a ordem
+    mudar((x) => ({ ...x, atual: null, sessoes: s.itens.length ? [...x.sessoes, s] : x.sessoes, proxima: s.itens.length && s.rotinaId ? null : x.proxima }))
     limparFC()
     return s.itens.length ? s : null
   },
