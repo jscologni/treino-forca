@@ -1,0 +1,106 @@
+import Toybox.Application;
+import Toybox.Lang;
+import Toybox.WatchUi;
+
+// Botões do Forerunner 165:
+//   START      começa o treino / termina a série / começa a próxima
+//   UP / DOWN  +1 / −1 rep (na série atual ou na que acabou de terminar)
+//   BACK       menu: continuar, tempo de descanso, salvar, descartar
+//   segurar UP menu (o mesmo)
+// Toques e deslizes na tela são ignorados (suor e manga não mexem em nada).
+class CargaApp extends Application.AppBase {
+    hidden var treino;
+
+    function initialize() {
+        AppBase.initialize();
+    }
+
+    function onStart(state) {
+        treino = new Treino();
+    }
+
+    function getInitialView() {
+        return [new CargaView(treino), new CargaDelegate(treino)];
+    }
+}
+
+class CargaDelegate extends WatchUi.BehaviorDelegate {
+    hidden var treino;
+
+    function initialize(t) {
+        BehaviorDelegate.initialize();
+        treino = t;
+    }
+
+    function onSelect() {
+        treino.alternar();
+        return true;
+    }
+
+    function onPreviousPage() {
+        treino.ajustarReps(1);
+        return true;
+    }
+
+    function onNextPage() {
+        treino.ajustarReps(-1);
+        return true;
+    }
+
+    function onMenu() {
+        abrirMenu();
+        return true;
+    }
+
+    function onBack() {
+        if (treino.estado == PRONTO) {
+            return false; // ainda não começou: sai do app
+        }
+        abrirMenu();
+        return true;
+    }
+
+    function onTap(evt) {
+        return true;
+    }
+
+    function onSwipe(evt) {
+        return true;
+    }
+
+    hidden function abrirMenu() {
+        var m = new WatchUi.Menu2({ :title => "Carga" });
+        m.addItem(new WatchUi.MenuItem("Continuar", null, :continuar, null));
+        m.addItem(new WatchUi.MenuItem("Descanso", treino.descansoSeg + " s", :descanso, null));
+        if (treino.estado != PRONTO) {
+            m.addItem(new WatchUi.MenuItem("Salvar treino", treino.repsTotal + " reps", :salvar, null));
+            m.addItem(new WatchUi.MenuItem("Descartar", null, :descartar, null));
+        }
+        WatchUi.pushView(m, new MenuDelegate(treino), WatchUi.SLIDE_UP);
+    }
+}
+
+class MenuDelegate extends WatchUi.Menu2InputDelegate {
+    hidden var treino;
+
+    function initialize(t) {
+        Menu2InputDelegate.initialize();
+        treino = t;
+    }
+
+    function onSelect(item) {
+        var id = item.getId();
+        if (id == :descanso) {
+            treino.proximoDescanso();
+            item.setSubLabel(treino.descansoSeg + " s");
+            WatchUi.requestUpdate();
+            return;
+        }
+        WatchUi.popView(WatchUi.SLIDE_DOWN);
+        if (id == :salvar) {
+            treino.salvar();
+        } else if (id == :descartar) {
+            treino.descartar();
+        }
+    }
+}

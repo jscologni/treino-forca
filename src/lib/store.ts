@@ -5,7 +5,7 @@ import { FC_PASSO, fechar, sugerir, ultimaVez, type Item, type Perfil, type Seri
 
 export type ItemRotina = { ex: string; series: number; repMin: number; repMax: number; descanso: number }
 export type Rotina = { id: string; nome: string; itens: ItemRotina[] }
-export type Estado = { v: 1; perfil: Perfil; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[] }
+export type Estado = { v: 1; perfil: Perfil; rotinas: Rotina[]; sessoes: Sessao[]; atual: Sessao | null; meus: Exercicio[]; notas: Record<string, string> }
 
 const CHAVE = 'treino-forca'
 const it = (ex: string, series = 3, repMin = 8, repMax = 12, descanso = 90): ItemRotina => ({ ex, series, repMin, repMax, descanso })
@@ -13,6 +13,7 @@ const INICIAL: Estado = {
   v: 1,
   perfil: { peso: 80, idade: 30, sexo: 'M', descanso: 90 },
   meus: [],
+  notas: {},
   sessoes: [],
   atual: null,
   rotinas: [
@@ -115,6 +116,8 @@ export const acoes = {
     mudar((x) => ({ ...x, atual: null, sessoes: s.itens.length ? [...x.sessoes, s] : x.sessoes }))
     return s.itens.length ? s : null
   },
+  /** Anotação fixa do exercício (ex.: "banco no furo 4"). Vale para todos os treinos. */
+  nota(ex: string, txt: string) { mudar((e) => ({ ...e, notas: { ...e.notas, [ex]: txt.trim() } })) },
   descartar() { mudar((e) => ({ ...e, atual: null })) },
   apagarSessao(id: string) { mudar((e) => ({ ...e, sessoes: e.sessoes.filter((s) => s.id !== id) })) },
   /** Salva o treino em andamento como rotina nova. */

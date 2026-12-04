@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, Check, Flame, MoreVertical, Plus, Repeat, Timer, Trash2, TrendingUp } from 'lucide-react'
-import { calorias, kg, sugerir, ultimaVez, type Sessao } from '../lib/calc.ts'
+import { ArrowDown, ArrowUp, Check, Flame, MoreVertical, NotebookPen, Plus, Repeat, Smartphone, Timer, Trash2, TrendingUp } from 'lucide-react'
+import { anilhas, calorias, kg, sugerir, ultimaVez, type Sessao } from '../lib/calc.ts'
 import { iniciarDescanso, liberarSom, useTique } from '../lib/descanso.ts'
-import { acoes, exercicio, useEstado } from '../lib/store.ts'
+import { acoes, exercicio, ler, useEstado } from '../lib/store.ts'
 import { EscolherExercicio, Num, Sheet } from '../ui.tsx'
 import { ChipFC } from './Ajustes.tsx'
+import { Contar } from './Contar.tsx'
 
 export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
   const e = useEstado()
@@ -14,8 +15,21 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
   const [adicionar, setAdicionar] = useState(false)
   const [trocar, setTrocar] = useState<number | null>(null)
   const [fim, setFim] = useState(false)
+  const [contar, setContar] = useState<number | null>(null)
   const feitas = s.itens.reduce((t, it) => t + it.series.filter((x) => x.feita).length, 0)
   const total = s.itens.reduce((t, it) => t + it.series.length, 0)
+  const prox = proximaSerie(s)
+
+  /** Marca a série, liga o descanso e rola a tela até a próxima série. */
+  const marcar = (i: number, j: number) => {
+    const x = s.itens[i].series[j]
+    liberarSom()
+    acoes.marcar(i, j)
+    if (x.feita) return
+    navigator.vibrate?.(30)
+    iniciarDescanso(x.aquec ? 45 : s.itens[i].descanso)
+    setTimeout(() => document.querySelector('.serie.proxima')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80)
+  }
 
   return (
     <main className="treino">
@@ -32,6 +46,9 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
         const ult = ultimaVez(e.sessoes, it.ex)
         const subiu = ult && sugerir(ult, it.series.filter((x) => !x.aquec).length, it.repMin, it.repMax, ex.passo).subiu
         const pronto = it.series.length > 0 && it.series.every((x) => x.feita)
+        const aFazer = it.series.find((x) => !x.feita)
+        const placas = ex.equip === 'Barra' && aFazer && aFazer.kg > 20 ? anilhas(aFazer.kg) : null
+        const nota = e.notas?.[it.ex]
         return (
           <section key={i + it.ex} className={'card-ex' + (pronto ? ' pronto' : '')}>
             <header>
@@ -42,24 +59,29 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
                   {subiu && <span className="subiu"><TrendingUp size={14} /> bateu {it.repMax} em tudo: +{kg(ex.passo)} kg</span>}
                 </p>
                 <p className="dica">Meta {it.repMin}–{it.repMax} reps · descanso {it.descanso}s</p>
+                {placas && <p className="dica anilhas">Por lado (barra 20): <b>{placas.out.map(kg).join(' + ') || '—'}</b>{placas.sobra > 0 && ` (faltam ${kg(placas.sobra)} kg)`}</p>}
+                {nota && <p className="nota-ex"><NotebookPen size={14} /> {nota}</p>}
               </div>
               <button className="icone" aria-label={`Opções de ${ex.nome}`} onClick={() => setMenu(i)}><MoreVertical /></button>
             </header>
             <div className="series">
               <div className="serie cab"><span>#</span><span>kg</span><span>reps</span><span /></div>
               {it.series.map((x, j) => (
-                <div key={j} className={'serie' + (x.feita ? ' feita' : '') + (x.aquec ? ' aquec' : '')}>
+                <div key={j} className={'serie' + (x.feita ? ' feita' : '') + (x.aquec ? ' aquec' : '') + (prox?.i === i && prox.j === j ? ' proxima' : '')}>
                   <button className="n" aria-label="Apagar série" onClick={() => !x.feita && confirm('Apagar esta série?') && acoes.tirarSerie(i, j)}>{x.aquec ? 'A' : it.series.slice(0, j + 1).filter((y) => !y.aquec).length}</button>
                   <Num rotulo="carga" largo valor={x.kg} passo={ex.passo} mudar={(n) => acoes.serie(i, j, { kg: n })} />
                   <Num rotulo="repetições" valor={x.reps} passo={1} mudar={(n) => acoes.serie(i, j, { reps: Math.round(n) })} />
                   <button
                     className="ok" aria-label={x.feita ? 'Desmarcar série' : 'Série feita'} aria-pressed={!!x.feita}
-                    onClick={() => { liberarSom(); acoes.marcar(i, j); if (!x.feita) { navigator.vibrate?.(30); iniciarDescanso(x.aquec ? 45 : it.descanso) } }}
+                    onClick={() => marcar(i, j)}
                   ><Check strokeWidth={3} /></button>
                 </div>
               ))}
             </div>
-            <button className="btn fantasma pequeno" onClick={() => acoes.maisSerie(i)}><Plus size={16} /> Série</button>
+            <div className="dupla">
+              <button className="btn fantasma pequeno" onClick={() => acoes.maisSerie(i)}><Plus size={16} /> Série</button>
+              <button className={'btn pequeno ' + (ex.grupo === 'Pernas' || ex.grupo === 'Glúteos' ? 'contar-perna' : 'fantasma')} disabled={!aFazer} onClick={() => setContar(i)}><Smartphone size={16} /> Contar reps</button>
+            </div>
           </section>
         )
       })}
@@ -69,6 +91,12 @@ export function Treino({ terminou }: { terminou: (s: Sessao | null) => void }) {
 
       <Sheet aberto={menu !== null} fechar={() => setMenu(null)} titulo={menu !== null ? exercicio(e, s.itens[menu].ex).nome : ''}>
         {menu !== null && <MenuItem i={menu} fechar={() => setMenu(null)} trocar={() => { setTrocar(menu); setMenu(null) }} />}
+      </Sheet>
+      <Sheet aberto={contar !== null} fechar={() => setContar(null)} titulo={contar !== null ? `Contar · ${exercicio(e, s.itens[contar].ex).nome}` : ''}>
+        {contar !== null && (() => {
+          const it = s.itens[contar], j = it.series.findIndex((x) => !x.feita)
+          return j < 0 ? null : <Contar alvo={it.series[j].reps} usar={(n) => { acoes.serie(contar, j, { reps: n }); marcar(contar, j); setContar(null) }} />
+        })()}
       </Sheet>
       <Sheet aberto={adicionar} fechar={() => setAdicionar(false)} titulo="Adicionar exercício">
         <EscolherExercicio escolher={(id) => { acoes.addExercicio(id); setAdicionar(false) }} />
@@ -98,6 +126,7 @@ function MenuItem({ i, fechar, trocar }: { i: number; fechar: () => void; trocar
       <div className="linha-num"><span>Reps mín.</span><Num rotulo="reps mínimas" valor={it.repMin} passo={1} min={1} mudar={(n) => acoes.mudarItem(i, { repMin: n })} /></div>
       <div className="linha-num"><span>Reps máx.</span><Num rotulo="reps máximas" valor={it.repMax} passo={1} min={1} mudar={(n) => acoes.mudarItem(i, { repMax: n })} /></div>
       <button className="btn fantasma" onClick={() => { acoes.aquecimento(i); fechar() }}><Flame size={18} /> Série de aquecimento</button>
+      <button className="btn fantasma" onClick={() => { const n = prompt('Anotação deste exercício (ex.: banco no furo 4, pegada aberta)', ler().notas?.[it.ex] ?? ''); if (n !== null) acoes.nota(it.ex, n) }}><NotebookPen size={18} /> Anotação</button>
       <button className="btn fantasma" onClick={trocar}><Repeat size={18} /> Trocar exercício</button>
       <div className="dupla">
         <button className="btn fantasma" onClick={() => { acoes.mover(i, -1); fechar() }}><ArrowUp size={18} /> Subir</button>
@@ -111,4 +140,13 @@ function MenuItem({ i, fechar, trocar }: { i: number; fechar: () => void; trocar
 export const relogio = (ms: number) => {
   const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60
   return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0')
+}
+
+/** Primeira série sem ✓ do treino. */
+export function proximaSerie(s: Sessao) {
+  for (let i = 0; i < s.itens.length; i++) {
+    const j = s.itens[i].series.findIndex((x) => !x.feita)
+    if (j >= 0) return { i, j }
+  }
+  return null
 }

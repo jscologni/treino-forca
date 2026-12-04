@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Dumbbell, History, LineChart, Settings } from 'lucide-react'
-import type { Sessao } from './lib/calc.ts'
+import { kg, type Sessao } from './lib/calc.ts'
 import { ajustarDescanso, pararDescanso, useDescanso, useTelaAcesa, useTique } from './lib/descanso.ts'
 import { bpmAgora } from './lib/fc.ts'
-import { acoes, useEstado } from './lib/store.ts'
+import { acoes, exercicio, ler, useEstado } from './lib/store.ts'
 import { Ajustes } from './screens/Ajustes.tsx'
 import { DetalheSessao, Historico, Progresso } from './screens/Historico.tsx'
 import { Inicio } from './screens/Inicio.tsx'
-import { relogio, Treino } from './screens/Treino.tsx'
+import { proximaSerie, relogio, Treino } from './screens/Treino.tsx'
 import { Sheet } from './ui.tsx'
 
 const ABAS = [
@@ -57,11 +57,15 @@ function BarraDescanso() {
   useTique(!!d)
   if (!d) return null
   const falta = d.fim - Date.now()
+  const s = ler().atual, p = s && proximaSerie(s)
+  const x = p && s!.itens[p.i].series[p.j]
   return (
     <div className="descanso" role="timer" aria-live="off">
       <div className="descanso-barra" style={{ transform: `scaleX(${Math.max(0, falta / d.total)})` }} />
-      <span className="descanso-rotulo">Descanso</span>
-      <b>{relogio(falta + 999)}</b>
+      <div className="descanso-txt">
+        <b>{relogio(falta + 999)}</b>
+        <span>{x ? `Próxima: ${exercicio(ler(), s!.itens[p!.i].ex).nome} · ${kg(x.kg)} kg × ${x.reps}` : 'Descanso'}</span>
+      </div>
       <button onClick={() => ajustarDescanso(-15)}>−15</button>
       <button onClick={() => ajustarDescanso(15)}>+15</button>
       <button onClick={pararDescanso}>Pular</button>

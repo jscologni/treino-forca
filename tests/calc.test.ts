@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { calorias, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
+import { anilhas, calorias, fechar, iniciosDasSeries, recordes, rm1, sugerir, ultimaVez, type Perfil, type Sessao } from '../src/lib/calc.ts'
 
 const P: Perfil = { peso: 80, idade: 30, sexo: 'M', descanso: 90 }
 const t0 = Date.UTC(2026, 11, 1, 18)
@@ -49,5 +49,11 @@ const depois: Sessao = { ...s1, id: '3', itens: [{ ex: 'supino-reto', repMin: 8,
 const rec = recordes([s1], depois)
 assert.deepEqual(rec.map((x) => x.tipo), ['1RM', 'Volume'])
 assert.deepEqual(recordes([], depois), []) // primeira vez não conta
+
+// anilhas por lado
+assert.deepEqual(anilhas(62.5), { out: [20, 1.25], sobra: 0 })
+assert.deepEqual(anilhas(100), { out: [25, 15], sobra: 0 })
+assert.deepEqual(anilhas(21), { out: [], sobra: 1 })
+assert.deepEqual(anilhas(15), { out: [], sobra: 0 })
 
 console.log('calc ok')

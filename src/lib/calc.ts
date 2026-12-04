@@ -119,6 +119,14 @@ export function recordes(antes: Sessao[], s: Sessao): Recorde[] {
   return out.filter((r, _, a) => !(r.tipo === 'Carga' && a.some((o) => o.ex === r.ex && o.tipo === '1RM')))
 }
 
+/** Anilhas de cada lado da barra (maiores primeiro). Sobra = o que não fecha com as anilhas comuns. */
+export function anilhas(total: number, barra = 20, discos = [25, 20, 15, 10, 5, 2.5, 1.25]) {
+  let lado = Math.max(0, (total - barra) / 2)
+  const out: number[] = []
+  for (const d of discos) while (lado >= d - 1e-9) { out.push(d); lado -= d }
+  return { out, sobra: Math.round(lado * 2 * 100) / 100 }
+}
+
 export const kg = (x: number) => x.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 export const duracao = (ms: number) => {
   const m = Math.round(ms / 60000)

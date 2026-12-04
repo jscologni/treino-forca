@@ -1,0 +1,3 @@
+project.manifest = manifest.xml
+# código simples e sem tipos em tudo: verificação de tipos desligada
+project.typecheck = 0

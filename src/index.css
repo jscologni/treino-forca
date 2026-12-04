@@ -81,6 +81,17 @@ main { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) 
 .serie .ok:active { transform: scale(.92); }
 .serie.feita .ok { background: var(--volt); color: var(--sobre-volt); }
 .serie.feita .num { opacity: .6; }
+.serie.proxima { outline: 2px solid var(--volt); outline-offset: 3px; }
+.serie.proxima .n { color: var(--volt); }
+.anilhas b { color: var(--giz); }
+.nota-ex { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--aquec); }
+.btn.contar-perna { background: color-mix(in srgb, var(--volt) 18%, var(--alto)); color: var(--volt); }
+.contar-fase { text-align: center; color: var(--apagado); min-height: 3em; }
+.contar-fase.f-contando { color: var(--volt); }
+.contar-numero { display: flex; align-items: center; justify-content: center; gap: 16px; }
+.contar-numero b { font: 800 120px/1 var(--titulo); font-variant-numeric: tabular-nums; min-width: 2ch; text-align: center; }
+.contar-numero .icone { width: 64px; height: 64px; background: var(--alto); border-radius: 50%; color: var(--giz); }
+.centro { text-align: center; }
 
 .num { display: grid; grid-template-columns: 34px 1fr 34px; height: 48px; background: var(--alto); border-radius: 10px; overflow: hidden; }
 .num button { color: var(--apagado); display: grid; place-items: center; }
@@ -93,8 +104,9 @@ main { max-width: 560px; margin: 0 auto; padding: calc(env(safe-area-inset-top) 
 .descanso { position: fixed; left: 8px; right: 8px; bottom: calc(var(--abas) + 8px + env(safe-area-inset-bottom)); z-index: 20; max-width: 544px; margin: 0 auto; display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-radius: 16px; background: var(--volt); color: var(--sobre-volt); overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 .descanso-barra { position: absolute; inset: 0; background: rgba(255,255,255,.35); transform-origin: left; transition: transform .25s linear; pointer-events: none; }
 .descanso > * { position: relative; }
-.descanso-rotulo { font: 700 14px var(--titulo); text-transform: uppercase; letter-spacing: 1px; }
-.descanso b { font: 800 34px/1 var(--titulo); font-variant-numeric: tabular-nums; margin: 0 auto 0 8px; }
+.descanso-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.descanso-txt b { font: 800 32px/1 var(--titulo); font-variant-numeric: tabular-nums; }
+.descanso-txt span { font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .descanso button { min-width: 52px; height: 44px; border-radius: 10px; background: rgba(17,18,20,.12); font: 700 17px var(--titulo); }
 
 /* abas */
